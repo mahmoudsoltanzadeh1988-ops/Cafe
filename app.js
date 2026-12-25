@@ -6,6 +6,17 @@ const fa=n=>Math.round(n||0).toLocaleString('fa-IR');
 const date=t=>t?new Date(t*1000).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'}):'—';
 const en=s=>String(s).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const val=id=>en($('#'+id).value.trim());
+const nv=id=>+val(id).replace(/[,٬،\s]/g,'')||0;
+// لیست مشتریان با جستجو و امکان ساخت مشتری جدید در همان‌جا
+async function picker(box,title,onPick){
+ box.innerHTML=`<div class="sheet"><b>${title}</b><input class="s" placeholder="جستجوی نام یا موبایل"><div class="plist"></div><button class="nw">+ ${title} جدید</button><div class="nf"></div></div>`;
+ const s=box.querySelector('.s'),pl=box.querySelector('.plist');
+ const f=async()=>{const l=await api('customers',{q:en(s.value.trim())});pl.innerHTML=l.map((c,i)=>`<button data-i="${i}"><span>${esc(c.name)}<br><small>${esc(c.mobile)}</small></span><small>اعتبار ${fa(c.credit)}</small></button>`).join('')||'<small>مشتری پیدا نشد</small>';
+  pl.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>onPick(l[b.dataset.i]))};
+ s.oninput=f;await f();
+ box.querySelector('.nw').onclick=()=>{const n=box.querySelector('.nf'),typed=en(s.value.trim()),isNum=/^\d+$/.test(typed);
+  n.innerHTML=`<label>نام<input class="nn" value="${isNum?'':esc(typed)}"></label><label>موبایل<input class="nm" inputmode="numeric" value="${isNum?esc(typed):''}"></label><button class="p ok">ثبت و انتخاب</button>`;
+  n.querySelector('.ok').onclick=async()=>{const name=n.querySelector('.nn').value.trim(),mobile=en(n.querySelector('.nm').value.trim());const r=await api('add_customer',{name,mobile});onPick({id:r.id,name,mobile,credit:0})}}}
 async function api(n,d={}){try{return await local(n,d)}catch(e){alert(e instanceof Err?e.message:'خطا در ذخیره اطلاعات');throw e}}
 const table=(head,rows)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')||'<tr><td>موردی نیست</td></tr>'}</table></div>`;
 const chart=data=>{const m=Math.max(1,...data.map(d=>d[1]));return data.map(([k,v])=>`<div class="row" style="flex-wrap:nowrap"><span style="width:95px">${esc(k)}</span><div style="flex:1"><div class="bar" style="width:${Math.max(0,v/m*100)}%"></div></div><span>${fa(v)}</span></div>`).join('')||'<small>داده‌ای نیست</small>'};
@@ -25,40 +36,50 @@ const total=()=>Object.entries(cart.items).reduce((s,[p,q])=>s+(S.products.find(
 V.pos=()=>{if(!S.shift){main.innerHTML='<div class="card">شیفت باز نیست. <button class="p" onclick="go(\'shift\')">باز کردن شیفت</button></div>';return}
  main.innerHTML=(S.low.length?`<div class="card warn">⚠️ رو به اتمام: ${S.low.map(x=>esc(x.name)+' ('+fa(x.stock)+' '+esc(x.unit)+')').join('، ')}</div>`:'')+
  (S.open.length?`<div class="card"><b>سفارش‌های باز:</b> ${S.open.map(o=>`<button onclick="load(${o.id})">#${fa(o.id)} ${o.table_no?'میز '+esc(o.table_no):esc(o.customer||'')}</button>`).join(' ')}</div>`:'')+
- `<div class="cols"><div>${[...new Set(S.products.map(p=>p.category))].map(c=>`<div class="card"><h3>${esc(c)}</h3><div class="grid">${S.products.filter(p=>p.category==c).map(p=>`<button onclick="add(${p.id},1)">${esc(p.name)}<br><small>${fa(p.price)}</small></button>`).join('')}</div></div>`).join('')}</div><div class="card" id="cart"></div></div>`;drawCart()};
+ `<div class="cols"><div>${[...new Set(S.products.map(p=>p.category))].map(c=>`<div class="card"><h3>${esc(c)}</h3><div class="grid">${S.products.filter(p=>p.category==c).map(p=>`<button data-p="${p.id}" onclick="add(${p.id},1)">${esc(p.name)}<br><small>${fa(p.price)}</small></button>`).join('')}</div></div>`).join('')}</div><div class="card" id="cart"></div></div><button id="fab" class="p" onclick="$('#cart').scrollIntoView({behavior:'smooth'})"></button>`;drawCart()};
 function add(p,n){cart.items[p]=(cart.items[p]||0)+n;if(cart.items[p]<=0)delete cart.items[p];drawCart()}
 function drawCart(){const m=S.user.role=='manager';
  $('#cart').innerHTML=`<h3>${cart.id?'فاکتور #'+fa(cart.id):'سفارش جدید'}</h3>
- <div class="row"><input placeholder="شماره میز" size="8" value="${esc(cart.table_no)}" oninput="cart.table_no=this.value"><button onclick="pick()">${cart.customer_id?'👤 '+esc(cart.customer):'انتخاب مشتری'}</button></div><div id="pick"></div>
+ <div class="row"><input placeholder="شماره میز" size="8" value="${esc(cart.table_no)}" oninput="cart.table_no=this.value"><button onclick="pick()">${cart.customer_id?'👤 '+esc(cart.customer):'انتخاب مشتری'}</button></div><div id="pick"></div><div id="cred"></div>
  ${Object.entries(cart.items).map(([p,q])=>{const x=S.products.find(y=>y.id==p);return `<div class="row"><span class="sp">${esc(x?.name)}</span><button onclick="add(${p},-1)">−</button><b>${fa(q)}</b><button onclick="add(${p},1)">+</button><span>${fa((x?.price||0)*q)}</span></div>`}).join('')}
  ${m?`<div class="row">تخفیف (تومان) <input size="8" inputmode="numeric" value="${cart.discount||''}" onchange="cart.discount=+en(this.value)||0;drawCart()"></div>`:''}
  <h3>جمع: ${fa(total())} تومان</h3>
- <div class="row"><button onclick="save().then(()=>{cart=blank();go('pos')})">ثبت و ارسال به بار</button><button class="p" onclick="checkout()">تسویه</button><button onclick="cart=blank();go('pos')">جدید</button>${m&&cart.id?'<button class="d" onclick="cancel()">لغو فاکتور</button>':''}</div>`}
-async function pick(){const d=$('#pick');d.innerHTML='<input id="pq" placeholder="نام یا موبایل"><div id="pr"></div>';
- const f=async()=>{const l=await api('customers',{q:val('pq')});$('#pr').innerHTML=l.slice(0,6).map((c,i)=>`<button data-i="${i}">${esc(c.name)} · ${esc(c.mobile)}</button>`).join(' ')||'<button onclick="go(\'cust\')">مشتری جدید</button>';
-  $('#pr').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const c=l[b.dataset.i];cart.customer_id=c.id;cart.customer=c.name;drawCart()})};$('#pq').oninput=f;f()}
+ <div class="row"><button onclick="save().then(()=>{cart=blank();go('pos')})">ثبت و ارسال به بار</button><button class="p" onclick="checkout()">تسویه</button><button onclick="cart=blank();go('pos')">جدید</button>${m&&cart.id?'<button class="d" onclick="cancel()">لغو فاکتور</button>':''}</div>`;marks();showCredit()}
+function pick(){picker($('#pick'),'مشتری',c=>{cart.customer_id=c.id;cart.customer=c.name;drawCart()})}
+async function showCredit(){const id=cart.customer_id,box=$('#cred');if(!box)return;if(!id)return box.innerHTML='';const c=await api('customer',{id});if(cart.customer_id!=id||!box.isConnected)return;
+ box.innerHTML=`<div class="credit">اعتبار مشتری: <b>${fa(c.credit)}</b> تومان<br><small>در این فاکتور تا ${fa(Math.max(0,Math.min(c.credit,Math.floor(total()/2))))} تومان کم می‌شود</small></div>`}
+function marks(){const n=Object.values(cart.items).reduce((a,b)=>a+b,0);document.querySelectorAll('[data-p]').forEach(b=>b.dataset.n=cart.items[b.dataset.p]?fa(cart.items[b.dataset.p]):'');const f=$('#fab');if(f){f.hidden=!n;f.textContent=`مشاهده سفارش (${fa(n)}) · ${fa(total())} تومان`;new IntersectionObserver((e,o)=>{if(!f.isConnected)return o.disconnect();f.style.visibility=e[0].isIntersecting?'hidden':''},{threshold:.2}).observe($('#cart'))}}
 async function save(){const r=await api('save_invoice',{...cart,items:Object.entries(cart.items).map(([p,q])=>({product_id:p,qty:q}))});cart.id=r.id;return r.id}
 async function load(id){const i=await api('invoice',{id});cart={id,items:{},customer_id:i.customer_id,customer:i.customer,table_no:i.table_no,discount:i.discount};i.items.forEach(x=>cart.items[x.product_id]=x.qty);drawCart()}
 async function cancel(){if(confirm('فاکتور لغو شود؟')){await api('cancel',{id:cart.id});cart=blank();go('pos')}}
-async function checkout(){const id=await save(),t=total(),c=cart.customer_id?await api('customer',{id:cart.customer_id}):null,max=c?Math.min(c.credit,Math.floor(t/2)):0;
- main.innerHTML=`<div class="card" style="max-width:420px;margin:auto"><h3>تسویه فاکتور #${fa(id)}</h3><p>مبلغ: <b>${fa(t)}</b> تومان</p>
- ${c?`<p>اعتبار مشتری: ${fa(c.credit)} (قابل استفاده: ${fa(max)})</p>`+inp('cr','پرداخت از اعتبار',0):'<input id="cr" type="hidden" value="0">'}
- ${inp('cash','نقدی',0)}<h3 id="rest"></h3><small>مبلغ کارت را روی پوز وارد کنید (اتصال خودکار بعد از دریافت SDK پوز)</small>
- <div class="row"><button class="p" id="ok">پرداخت شد + چاپ فیش</button><button onclick="go('pos')">بازگشت</button></div></div>`;
- const rest=()=>t-(+val('cr')||0)-(+val('cash')||0);const upd=()=>$('#rest').textContent='مبلغ کارت‌خوان: '+fa(rest())+' تومان';
- main.querySelectorAll('input').forEach(i=>i.oninput=upd);upd();
- $('#ok').onclick=async()=>{await api('pay',{id,credit:+val('cr')||0,cash:+val('cash')||0,card:rest()});cart=blank();await receipt(id);go('pos')}}
+async function checkout(){const id=await save(),t=total(),c=cart.customer_id?await api('customer',{id:cart.customer_id}):null,max=c?Math.max(0,Math.min(c.credit,Math.floor(t/2))):0;
+ let use=max>0,method='card';
+ main.innerHTML=`<div class="card" style="max-width:420px;margin:auto"><h3>تسویه فاکتور #${fa(id)}</h3><p>مبلغ فاکتور: <b>${fa(t)}</b> تومان</p>
+ ${c?`<div class="credit">${esc(c.info.name)} — اعتبار: <b>${fa(c.credit)}</b> تومان${max?`<label class="chk"><input type="checkbox" id="use" checked> کسر ${fa(max)} تومان از اعتبار</label>`:''}</div>`:''}
+ <div class="row seg"><button data-m="card">کارت</button><button data-m="cash">نقد</button><button data-m="mix">ترکیبی</button></div><div id="mix" hidden>${inp('cash','مبلغ نقدی','')}</div><h3 id="rest"></h3>
+ <button class="p wide" id="ok">پرداخت شد</button><button class="wide" id="okp">پرداخت شد + چاپ فیش</button><button class="wide" onclick="go('pos')">بازگشت</button></div>`;
+ $('#cash').inputMode='numeric';
+ const calc=()=>{const credit=use?max:0,due=t-credit,cash=method=='cash'?due:method=='mix'?nv('cash'):0;return{credit,cash,card:due-cash,due}};
+ const upd=()=>{const x=calc();main.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m==method));$('#mix').hidden=method!='mix';
+  $('#rest').textContent=method=='cash'?'دریافت نقدی: '+fa(x.cash):method=='card'?'روی پوز بزنید: '+fa(x.card):'روی پوز بزنید: '+fa(x.card)+' · نقد: '+fa(x.cash)};
+ if($('#use'))$('#use').onchange=e=>{use=e.target.checked;upd()};$('#cash').oninput=upd;
+ main.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{method=b.dataset.m;upd()});upd();
+ const done=async print=>{const x=calc();if(x.card<0)return alert('مبلغ نقدی بیشتر از فاکتور است');await api('pay',{id,credit:x.credit,cash:x.cash,card:x.card});cart=blank();if(print)await receipt(id);go('pos')};
+ $('#ok').onclick=()=>done(false);$('#okp').onclick=()=>done(true);scrollTo(0,0)}
 async function receipt(id){const i=await api('invoice',{id});$('#print').innerHTML=`<center><h3>${esc(S.cafe)}</h3>فاکتور ${fa(i.id)} · ${date(i.paid||i.created)}${i.table_no?' · میز '+esc(i.table_no):''}</center><hr>
  ${table(['آیتم','تعداد','مبلغ'],i.items.map(x=>[esc(x.name),fa(x.qty),fa(x.qty*x.price)]))}<p>جمع: ${fa(i.subtotal)}<br>تخفیف: ${fa(i.discount)}<br>از اعتبار: ${fa(i.credit_used)}<br><b>پرداختی: ${fa(i.cash+i.card)} تومان</b></p>`;window.print()}
 
 V.bar=async()=>{const l=await api('bar');if(tab!='bar')return;main.innerHTML=l.map(o=>`<div class="card"><h3>#${fa(o.id)} ${o.table_no?'— میز '+esc(o.table_no):''}</h3>${o.items.map(i=>`<div>${fa(i.qty)} × ${esc(i.name)}</div>`).join('')}<div class="row"><button class="p" onclick="api('bar_done',{id:${o.id}}).then(V.bar)">آماده شد</button></div></div>`).join('')||'<div class="card">سفارشی در صف نیست</div>'};
 setInterval(()=>{if(token&&tab=='bar')V.bar()},5000);
 
-V.cust=async()=>{main.innerHTML=`<div class="card"><h3>مشتری جدید</h3><div class="row">${inp('cn','نام')}${inp('cm','موبایل')}${inp('cc','کد ملی (اختیاری)')}${inp('cr','معرف (موبایل یا کد ملی)')}<button class="p" id="addc">ثبت</button></div></div><div class="card"><div class="row"><input id="q" placeholder="جستجو"><button id="lost">۳۰ روز نیامده‌اند</button></div><div id="list"></div></div><div id="det"></div>`;
+V.cust=async()=>{let ref=null;main.innerHTML=`<div class="card"><h3>مشتری جدید</h3>${inp('cn','نام')}${inp('cm','موبایل')}${inp('cc','کد ملی (اختیاری)')}<div class="row"><button id="rf">انتخاب معرف (اختیاری)</button><button id="rx" hidden>حذف معرف</button></div><div id="rbox"></div><button class="p wide" id="addc">ثبت مشتری</button></div><div class="card"><div class="row"><input id="q" placeholder="جستجو"><button id="lost">۳۰ روز نیامده‌اند</button></div><div id="list"></div></div><div id="det"></div>`;
+ $('#cm').inputMode=$('#cc').inputMode='numeric';
+ const setRef=c=>{ref=c;$('#rbox').innerHTML='';$('#rf').textContent=c?'معرف: '+c.name:'انتخاب معرف (اختیاری)';$('#rx').hidden=!c};
+ $('#rf').onclick=()=>picker($('#rbox'),'معرف',setRef);$('#rx').onclick=()=>setRef(null);
  let only=false;const f=async()=>{let l=await api('customers',{q:val('q')});if(only)l=l.filter(c=>!c.last||c.last<Date.now()/1000-30*86400);
-  $('#list').innerHTML=table(['نام','موبایل','معرف','زیرمجموعه','اعتبار','آخرین خرید'],l.map(c=>[`<button onclick="detail(${c.id})">${esc(c.name)}</button>`,esc(c.mobile),esc(c.referrer||'—'),fa(c.refs),fa(c.credit),date(c.last)]))};
+  $('#list').innerHTML=l.map(c=>`<button class="item" onclick="detail(${c.id})"><span><b>${esc(c.name)}</b><br><small>${esc(c.mobile)}${c.referrer?' · معرف: '+esc(c.referrer):''}</small></span><span>${fa(c.credit)}<br><small>${fa(c.refs)} زیرمجموعه</small></span></button>`).join('')||'<small>مشتری‌ای نیست</small>'};
  $('#q').oninput=f;$('#lost').onclick=()=>{only=!only;f()};
- $('#addc').onclick=async()=>{await api('add_customer',{name:val('cn'),mobile:val('cm'),national_code:val('cc'),referrer:val('cr')});go('cust')};await f()};
+ $('#addc').onclick=async()=>{await api('add_customer',{name:val('cn'),mobile:val('cm'),national_code:val('cc'),referrer:ref?.mobile||''});go('cust')};await f()};
 async function detail(id){const c=await api('customer',{id});$('#det').innerHTML=`<div class="card"><h3>${esc(c.info.name)} — اعتبار ${fa(c.credit)} تومان</h3>
  <b>انقضای اعتبار</b>${table(['مبلغ','تا'],c.lots.map(l=>[fa(l.remaining),date(l.expires)]))}<b>زیرمجموعه‌ها (${fa(c.refs.length)})</b>${table(['نام','موبایل'],c.refs.map(r=>[esc(r.name),esc(r.mobile)]))}<b>بیشترین سفارش‌ها</b>${chart(c.favorites.map(x=>[x.name,x.qty]))}</div>`;$('#det').scrollIntoView()}
 
