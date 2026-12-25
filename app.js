@@ -151,6 +151,100 @@ V.price=async()=>{const d=await api('pricing');
  $('#rs').onclick=async()=>{await api('save_pricing',{round:n($('#rd').value)});await redraw()};
  main.querySelectorAll('[data-pr]').forEach(b=>b.querySelector('button').onclick=async()=>{await api('save_pricing',{id:b.dataset.pr,pm:b.querySelector('.md').value,pv:n(b.querySelector('.vl').value),recipe:[...b.querySelectorAll('[data-m]')].map(i=>({material_id:+i.dataset.m,qty:n(i.value)})).filter(r=>r.qty>0)});await redraw();alert('ذخیره شد')})};
 
+// ---------- نسخه بیرون‌بر: کار سریع ----------
+blank=()=>({id:null,items:{},customer_id:null,customer:'',mobile:'',table_no:'',discount:0});cart=blank();
+let cat='top',sel=null;
+const prod=k=>S.products.find(p=>p.id==String(k).split(':')[0]);
+const adds=k=>(String(k).split(':')[1]||'').split(',').filter(Boolean).map(i=>S.addons.find(a=>a.id==i)).filter(Boolean);
+const price=k=>(prod(k)?.price||0)+adds(k).reduce((s,a)=>s+a.price,0);
+const label=k=>[prod(k)?.name,...adds(k).map(a=>a.name)].join(' + ');
+const keyOf=x=>x.product_id+(x.addons?.length?':'+[...x.addons].sort((a,b)=>a-b).join(','):'');
+const lines=()=>Object.entries(cart.items).map(([k,qty])=>({product_id:+k.split(':')[0],addons:(k.split(':')[1]||'').split(',').filter(Boolean).map(Number),qty}));
+const smsLink=(m,t)=>`sms:${m}&body=${encodeURIComponent(t)}`;
+const total2=()=>Object.entries(cart.items).reduce((s,[k,q])=>s+price(k)*q,0)-cart.discount;
+
+go=async function(t){tab=t;sel=null;S=await api('state');const m=S.user.role=='manager';
+ const main4=['pos','cust','shift'];
+ $('#nav').innerHTML=TABS.filter(x=>main4.includes(x[0])).map(([k,n])=>`<button class="${k==t?'on':''}" onclick="go('${k}')">${n}</button>`).join('')+`<button class="${main4.includes(t)?'':'on'}" onclick="more()"><span class="ic">☰</span>بیشتر</button>`;
+ await V[t]();scrollTo(0,0)};
+function more(){const m=S.user.role=='manager';sel=null;
+ [...$('#nav').children].forEach((b,i,a)=>b.classList.toggle('on',i==a.length-1));
+ main.innerHTML=`<div class="card grid">${TABS.filter(x=>!['pos','cust','shift'].includes(x[0])&&(m||!x[2])).map(([k,n])=>`<button onclick="go('${k}')">${n}</button>`).join('')}<button id="out"><span class="ic">🚪</span>خروج</button></div>`;
+ $('#fab')?.remove();$('#out').onclick=()=>{token=null;sessionStorage.clear();logout();cart=blank();login()}}
+
+V.pos=()=>{if(!S.shift){main.innerHTML='<div class="card">شیفت باز نیست. <button class="p wide" onclick="go(\'shift\')">باز کردن شیفت</button></div>';return}
+ main.innerHTML=(S.low.length?`<div class="card warn">⚠️ رو به اتمام: ${S.low.map(x=>esc(x.name)).join('، ')}</div>`:'')+
+ (S.open.length?`<div class="card">سفارش‌های باز: ${S.open.map(o=>`<button onclick="load(${o.id})">${fa(o.no||o.id)} ${esc(o.customer||'')}</button>`).join(' ')}</div>`:'')+
+ `<div class="chips" id="chips"></div><div class="cols"><div><div class="grid" id="prods"></div></div><div class="card" id="cart"></div></div><div id="pop"></div>`;drawProds();drawCart()};
+function drawProds(){const cats=[...new Set(S.products.map(p=>p.category))];
+ $('#chips').innerHTML=[['top','⭐ پرفروش'],...cats.map(c=>[c,c])].map(([v,n])=>`<button class="${v==cat?'on':''}" data-c="${esc(v)}">${esc(n)}</button>`).join('');
+ $('#chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{cat=b.dataset.c;drawProds();marks()});
+ let l=cat=='top'?S.top.map(id=>S.products.find(p=>p.id==id)).filter(Boolean):S.products.filter(p=>p.category==cat);
+ if(!l.length)l=S.products;
+ $('#prods').innerHTML=l.map(p=>`<button data-p="${p.id}" onclick="tapP(${p.id})">${esc(p.name)}<br><small>${fa(p.price)}</small></button>`).join('')}
+function tapP(id){const p=prod(id);if(p.category!='قهوه'||!S.addons.length)return add(String(id),1);
+ const chosen=new Set();const box=$('#pop');
+ const draw=()=>{const k=keyOf({product_id:id,addons:[...chosen]});box.innerHTML=`<div class="modal"><div class="card"><h3>${esc(p.name)}</h3>${S.addons.map(a=>`<button class="item ${chosen.has(a.id)?'sel':''}" data-a="${a.id}"><span>${chosen.has(a.id)?'✓ ':''}${esc(a.name)}</span><span>+${fa(a.price)}</span></button>`).join('')}<button class="p wide" id="padd">اضافه کن · ${fa(price(k))}</button><button class="wide" id="pno">انصراف</button></div></div>`;
+  box.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const a=+b.dataset.a;chosen.has(a)?chosen.delete(a):chosen.add(a);draw()});
+  $('#padd').onclick=()=>{box.innerHTML='';add(k,1)};$('#pno').onclick=()=>box.innerHTML=''};draw()}
+add=function(k,n){cart.items[k]=(cart.items[k]||0)+n;if(cart.items[k]<=0)delete cart.items[k];drawCart()};
+marks=function(){const c={};Object.entries(cart.items).forEach(([k,q])=>{const i=k.split(':')[0];c[i]=(c[i]||0)+q});document.querySelectorAll('[data-p]').forEach(b=>b.dataset.n=c[b.dataset.p]?fa(c[b.dataset.p]):'')};
+
+drawCart=function(){const m=S.user.role=='manager',has=Object.keys(cart.items).length;
+ $('#cart').innerHTML=`<h3>${cart.id?'سفارش باز':'سفارش جدید'}</h3>
+ <div class="row"><button class="sp" onclick="pick()">${cart.customer_id?'👤 '+esc(cart.customer):'👤 انتخاب مشتری (نام یا ۴ رقم آخر)'}</button>${cart.customer_id?'<button id="nocust">✕</button>':''}</div><div id="pick"></div><div id="cred"></div>
+ ${Object.entries(cart.items).map(([k,q])=>`<div class="row nowrap"><span class="sp">${esc(label(k))}<br><small>${fa(price(k)*q)}</small></span><button data-k="${k}" data-d="-1">−</button><b>${fa(q)}</b><button data-k="${k}" data-d="1">+</button></div>`).join('')||'<small>روی آیتم‌ها بزنید</small>'}
+ ${has?`${m?`<details><summary>تخفیف</summary><input id="disc" inputmode="numeric" value="${cart.discount||''}"></details>`:''}<h3>جمع: ${fa(total2())} تومان</h3>
+ <div class="row seg"><button class="p" id="qc">💳 کارت</button><button class="p" id="qn">💵 نقد</button></div>
+ <div class="row seg"><button onclick="checkout()">ترکیبی / چاپ</button><button id="hold">فعلاً نگه دار</button></div>
+ <button class="wide" id="clr">${cart.id&&m?'لغو سفارش':'پاک کردن'}</button>`:''}`;
+ $('#cart').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>add(b.dataset.k,+b.dataset.d));
+ if($('#nocust'))$('#nocust').onclick=()=>{cart.customer_id=null;cart.customer=cart.mobile='';drawCart()};
+ if($('#disc'))$('#disc').onchange=e=>{cart.discount=+en(e.target.value)||0;drawCart()};
+ if(has){$('#qc').onclick=()=>quick('card');$('#qn').onclick=()=>quick('cash');
+  $('#hold').onclick=async()=>{await save();cart=blank();go('pos')};
+  $('#clr').onclick=async()=>{if(!confirm('سفارش پاک شود؟'))return;if(cart.id&&m)await api('cancel',{id:cart.id});cart=blank();go('pos')}}
+ marks();showCredit()};
+
+pick=function(){picker($('#pick'),'مشتری',async c=>{cart.customer_id=c.id;cart.customer=c.name;cart.mobile=c.mobile;drawCart()})};
+showCredit=async function(){const id=cart.customer_id,box=$('#cred');if(!box||!id)return;const c=await api('customer',{id});if(cart.customer_id!=id||!box.isConnected)return;
+ box.innerHTML=`<div class="credit">اعتبار: <b>${fa(c.credit)}</b> تومان${c.credit?' <small>(تا نصف فاکتور خودکار کم می‌شود)</small>':''}${c.usual.length?'<button class="wide" id="again">🔁 تکرار سفارش قبلی</button>':''}</div>`;
+ if($('#again'))$('#again').onclick=()=>{c.usual.forEach(x=>{const p=S.products.find(y=>y.id==x.product_id);if(!p)return;const k=keyOf({product_id:x.product_id,addons:(x.addons||[]).filter(a=>S.addons.some(z=>z.id==a))});cart.items[k]=(cart.items[k]||0)+x.qty});drawCart()}};
+save=async function(){const r=await api('save_invoice',{...cart,items:lines()});cart.id=r.id;return r.id};
+load=async function(id){const i=await api('invoice',{id});cart={id,items:{},customer_id:i.customer_id,customer:i.customer,mobile:i.mobile,table_no:'',discount:i.discount};i.items.forEach(x=>{const k=keyOf(x);cart.items[k]=(cart.items[k]||0)+x.qty});drawCart()};
+
+async function quick(method){const id=await save(),t=total2(),c=cart.customer_id?await api('customer',{id:cart.customer_id}):null,credit=c?Math.max(0,Math.min(c.credit,Math.floor(t/2))):0,due=t-credit;
+ if(!confirm(`${method=='card'?'روی پوز بزنید':'نقد بگیرید'}: ${fa(due)} تومان${credit?`\n(${fa(credit)} از اعتبار کم می‌شود)`:''}\nپرداخت شد؟`))return;
+ await api('pay',{id,credit,cash:method=='cash'?due:0,card:method=='card'?due:0});cart=blank();await done(id)}
+async function done(id){S=await api('state');const i=await api('invoice',{id}),msg=await api('invoice_sms',{id});
+ const invite=i.mobile&&`${i.customer} عزیز، ممنون از خریدت از ${S.cafe}! دوستت را معرفی کن؛ ۵٪ هر خریدش تا همیشه اعتبار خرید تو می‌شود (مهلت استفاده هر اعتبار ۳۰ روز).`;
+ main.innerHTML=`<div class="card" style="text-align:center"><h3>✅ پرداخت شد</h3><p>شماره سفارش</p><div class="big">${fa(i.no||i.id)}</div><p>${esc(i.customer||'')}</p>
+ ${invite?`<a class="btn" href="${smsLink(i.mobile,invite)}">📩 پیامک دعوت به ${esc(i.customer)}</a>`:''}${msg?`<a class="btn" id="ref" href="${smsLink(msg.mobile,msg.text)}">🎁 خبر اعتبار به معرف</a>`:''}
+ <button class="wide" id="pr">چاپ فیش</button><button class="p wide" id="nx">سفارش بعدی</button></div>`;
+ if($('#ref'))$('#ref').onclick=()=>setTimeout(()=>api('sms_done',{id:msg.id}),1000);
+ $('#pr').onclick=()=>receipt(id);$('#nx').onclick=()=>go('pos');scrollTo(0,0)}
+
+checkout=async function(){const id=await save(),t=total2(),c=cart.customer_id?await api('customer',{id:cart.customer_id}):null,max=c?Math.max(0,Math.min(c.credit,Math.floor(t/2))):0;
+ main.innerHTML=`<div class="card"><h3>تسویه ترکیبی</h3><p>مبلغ: <b>${fa(t)}</b></p>${max?`<div class="credit">${fa(max)} تومان از اعتبار کم می‌شود</div>`:''}${inp('cash','مبلغ نقدی','')}<h3 id="rest"></h3><button class="p wide" id="ok">پرداخت شد</button><button class="wide" onclick="go('pos')">بازگشت</button></div>`;
+ $('#cash').inputMode='numeric';const upd=()=>$('#rest').textContent='روی پوز بزنید: '+fa(t-max-nv('cash'));$('#cash').oninput=upd;upd();
+ $('#ok').onclick=async()=>{const cash=nv('cash'),card=t-max-cash;if(card<0)return alert('مبلغ نقدی بیشتر از فاکتور است');await api('pay',{id,credit:max,cash,card});cart=blank();await done(id)}};
+
+receipt=async function(id){const i=await api('invoice',{id});$('#print').innerHTML=`<center><h3>${esc(S.cafe)}</h3><div class="big">${fa(i.no||i.id)}</div>${esc(i.customer||'')}<br>${date(i.paid||i.created)}</center><hr>${table(['آیتم','تعداد','مبلغ'],i.items.map(x=>[esc(x.name),fa(x.qty),fa(x.qty*x.price)]))}<p>تخفیف: ${fa(i.discount)}<br>از اعتبار: ${fa(i.credit_used)}<br><b>پرداختی: ${fa(i.cash+i.card)} تومان</b></p>`;window.print()};
+V.bar=async()=>{const l=await api('bar');if(tab!='bar')return;main.innerHTML=l.map(o=>`<div class="card"><h3>سفارش ${fa(o.no||o.id)} ${esc(o.customer||'')}</h3>${o.items.map(i=>`<div>${fa(i.qty)} × ${esc(i.name)}</div>`).join('')}<button class="p wide" onclick="api('bar_done',{id:${o.id}}).then(V.bar)">آماده شد</button></div>`).join('')||'<div class="card">سفارشی در صف نیست</div>'};
+
+// منو: افزودنی‌ها و فایل منوی QR
+const oldMenu=V.menu;
+V.menu=async()=>{await oldMenu();const l=await api('addons'),mats=await api('materials');
+ const box=document.createElement('div');box.innerHTML=`<div class="card"><h3>افزودنی‌ها</h3>${[...l,{id:'',name:'',price:'',material_id:'',qty:''}].map(a=>`<div class="box" data-ad="${a.id}"><div class="row"><input class="an" size="12" placeholder="افزودنی جدید" value="${esc(a.name)}"><input class="ap" size="8" inputmode="numeric" placeholder="قیمت" value="${a.price}"></div><div class="row"><select class="am"><option value="">بدون کسر انبار</option>${mats.map(m=>`<option value="${m.id}" ${m.id==a.material_id?'selected':''}>${esc(m.name)}</option>`).join('')}</select><input class="aq" size="6" inputmode="decimal" placeholder="مقدار" value="${a.qty||''}"><button class="p">ذخیره</button>${a.id?'<button class="d">حذف</button>':''}</div></div>`).join('')}</div>
+ <div class="card"><h3>منوی QR</h3><p><small>فایل منو را بگیر و در GitHub داخل Cafe آپلود کن. بعد از هر تغییر قیمت دوباره همین کار را بکن.</small></p><button class="p wide" id="mf">گرفتن فایل menu.html</button></div>`;
+ main.prepend(box);
+ box.querySelectorAll('[data-ad]').forEach(b=>{const id=+b.dataset.ad||null,q=s=>b.querySelector(s);
+  q('.p').onclick=async()=>{await api('save_addon',{id,name:q('.an').value.trim(),price:+en(q('.ap').value)||0,material_id:+q('.am').value||null,qty:+en(q('.aq').value)||0});go('menu')};
+  if(q('.d'))q('.d').onclick=async()=>{if(confirm('حذف شود؟')){await api('save_addon',{id,remove:1});go('menu')}}});
+ const st=await api('state'),items=st.products;
+ const html=`<!DOCTYPE html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>منوی ${esc(st.cafe)}</title><style>body{font-family:Tahoma,sans-serif;background:#f6f2ec;color:#2b2118;max-width:500px;margin:auto;padding:16px}h1{text-align:center}h2{border-bottom:2px solid #b9773c}p{display:flex;justify-content:space-between}</style><h1>☕ ${esc(st.cafe)}</h1>${[...new Set(items.map(p=>p.category))].map(c=>`<h2>${esc(c)}</h2>`+items.filter(p=>p.category==c).map(p=>`<p><span>${esc(p.name)}</span><b>${fa(p.price)}</b></p>`).join('')).join('')}${st.addons.length?'<h2>افزودنی‌ها</h2>'+st.addons.map(a=>`<p><span>${esc(a.name)}</span><b>${fa(a.price)}</b></p>`).join(''):''}<center><small>قیمت‌ها به تومان</small></center></html>`;
+ $('#mf').onclick=()=>{const f=new File([html],'menu.html',{type:'text/html'});if(navigator.canShare?.({files:[f]}))return navigator.share({files:[f]}).catch(()=>{});const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}};
+
 token?go('pos').catch(()=>{}):login();
 
 navigator.storage?.persist?.();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
