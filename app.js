@@ -129,6 +129,28 @@ V.set=async()=>{const s=await api('settings',{}),u=await api('users');main.inner
  document.querySelectorAll('[data-s]').forEach(a=>a.onclick=()=>{setTimeout(async()=>{if(confirm('ارسال شد؟')){await api('sms_done',{id:+a.dataset.s});go('set')}},1500)});
  $('#ua').onclick=async()=>{await api('add_user',{name:val('un'),pin:val('up'),role:val('ur')});go('set')}};
 
+// ---------- قیمت‌گذاری ----------
+TABS.splice(TABS.findIndex(x=>x[0]=='rep'),0,['price','قیمت‌گذاری',1]);
+const ICONS={pos:'🧾',bar:'☕',cust:'👥',shift:'⏱️',hist:'📄',exp:'💸',stock:'📦',menu:'📋',price:'🏷️',rep:'📊',set:'⚙️'};
+TABS.forEach(t=>t[1]=`<span class="ic">${ICONS[t[0]]}</span>${t[1]}`);
+const opts=(mode,manual)=>[...(manual?[['manual','دستی']]:[]),['pct','درصد سود'],['mul','ضریب']].map(([v,n])=>`<option value="${v}" ${v==mode?'selected':''}>${n}</option>`).join('');
+V.price=async()=>{const d=await api('pricing');
+ main.innerHTML=`<div class="card"><h3>۱) قیمت خرید مواد</h3><small>قیمت کل بسته و مقدارش را بزن. مثلاً شیر: ۱۰۰۰ میلی‌لیتر. قهوه: تعداد شاتی که از یک کیلو درمی‌آید.</small>
+ ${d.materials.map(m=>`<div class="box" data-mat="${m.id}"><b>${esc(m.name)}</b> <small>هر ${esc(m.unit)}: ${fa(m.unit_cost)} تومان</small><div class="row"><input class="q" inputmode="decimal" size="9" placeholder="مقدار (${esc(m.unit)})" value="${m.pack_qty||''}"><input class="c" inputmode="numeric" size="11" placeholder="قیمت بسته" value="${m.pack_price||''}"><button class="p">ثبت</button></div></div>`).join('')}
+ <div class="row"><input id="xn" size="12" placeholder="ماده جدید"><input id="xu" size="8" placeholder="واحد"><button id="xa">افزودن</button></div></div>
+ <div class="card"><h3>۲) سود همه آیتم‌ها</h3><div class="row"><select id="am">${opts('pct')}</select><input id="av" inputmode="decimal" size="6" placeholder="مثلاً ۶۰"><button class="p" id="aa">اعمال روی همه</button></div><div class="row">رند کردن قیمت به بالا <input id="rd" inputmode="numeric" size="7" value="${d.round}"><button id="rs">ثبت</button></div></div>
+ <div class="card"><h3>۳) آیتم‌ها</h3>${d.products.map(p=>`<div class="box" data-pr="${p.id}"><b>${esc(p.name)}</b><div>مواد: ${p.cost==null?'—':fa(p.cost)} · فروش: <b>${fa(p.price)}</b> · سود: ${p.cost==null?'—':fa(p.price-p.cost)}</div>
+ ${p.pm!='manual'&&p.cost==null?'<div class="warn">دستور تهیه یا قیمت مواد ناقص است؛ قیمت تغییر نکرد</div>':''}
+ <details><summary>تنظیم</summary><small>مقدار مصرف برای یک عدد:</small>${d.materials.map(m=>`<div class="row"><span class="sp">${esc(m.name)} (${esc(m.unit)})</span><input data-m="${m.id}" inputmode="decimal" size="6" value="${p.recipe.find(r=>r.material_id==m.id)?.qty||''}"></div>`).join('')}
+ <div class="row"><select class="md">${opts(p.pm,true)}</select><input class="vl" inputmode="decimal" size="6" value="${p.pv||''}"><button class="p">ذخیره</button></div></details></div>`).join('')}</div>`;
+ const n=s=>+en(s).replace(/[,٬،\s]/g,'').replace('٫','.')||0;
+ const redraw=async()=>{const y=scrollY,open=[...document.querySelectorAll('[data-pr] details[open]')].map(x=>x.closest('[data-pr]').dataset.pr);await V.price();open.forEach(i=>{const e=$(`[data-pr="${i}"] details`);if(e)e.open=true});scrollTo(0,y)};
+ main.querySelectorAll('[data-mat]').forEach(b=>b.querySelector('button').onclick=async()=>{await api('save_price',{id:b.dataset.mat,qty:n(b.querySelector('.q').value),price:n(b.querySelector('.c').value)});await redraw()});
+ $('#xa').onclick=async()=>{await api('save_material',{name:val('xn'),unit:val('xu'),min_stock:0});await redraw()};
+ $('#aa').onclick=async()=>{if(!confirm('روی همه آیتم‌ها اعمال شود؟'))return;await api('save_pricing',{all:{pm:$('#am').value,pv:n($('#av').value)}});await redraw()};
+ $('#rs').onclick=async()=>{await api('save_pricing',{round:n($('#rd').value)});await redraw()};
+ main.querySelectorAll('[data-pr]').forEach(b=>b.querySelector('button').onclick=async()=>{await api('save_pricing',{id:b.dataset.pr,pm:b.querySelector('.md').value,pv:n(b.querySelector('.vl').value),recipe:[...b.querySelectorAll('[data-m]')].map(i=>({material_id:+i.dataset.m,qty:n(i.value)})).filter(r=>r.qty>0)});await redraw();alert('ذخیره شد')})};
+
 token?go('pos').catch(()=>{}):login();
 
 navigator.storage?.persist?.();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');

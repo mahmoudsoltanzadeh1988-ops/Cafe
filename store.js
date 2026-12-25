@@ -30,9 +30,18 @@ function shiftReport(db,sid){const s=by(db,'shifts',sid);need(s,'شیفت پید
  const sums={n:inv.length,cash:sum(inv,i=>i.cash),card:sum(inv,i=>i.card),credit:sum(inv,i=>i.credit_used),discount:sum(inv,i=>i.discount)};
  return{shift:{...s,user:by(db,'users',s.user_id)?.name},sums,items:byName(db.invoices.filter(i=>i.shift_id==s.id&&i.status=='paid')),
   expected_cash:s.open_cash+sums.cash-sum(ex.filter(e=>e.from_cash),e=>e.amount),expected_card:sums.card-sum(ex.filter(e=>!e.from_cash&&e.category=='مرجوعی'),e=>e.amount)}}
-const MANAGER=['refund','cancel','expenses','save_material','products','save_product','report','users','add_user','settings','export'];
+const costOf=(db,p)=>{if(!p.recipe.length)return null;let c=0;for(const r of p.recipe){const m=by(db,'materials',r.material_id);if(!m||!m.unit_cost)return null;c+=r.qty*m.unit_cost}return Math.round(c)};
+function reprice(db){const step=db.settings.round||1000;db.products.forEach(p=>{const c=costOf(db,p);if(c==null||!p.pv||!['pct','mul'].includes(p.pm))return;p.price=Math.ceil((p.pm=='pct'?c*(100+p.pv)/100:c*p.pv)/step-1e-9)*step})}
+function seed(db){if(db.settings.seeded)return;db.settings.seeded=1;[['شات اسپرسو','شات'],['شیر','میلی‌لیتر'],['لیوان','عدد'],['سیروپ','میلی‌لیتر']].forEach(([name,unit])=>{if(!db.materials.some(m=>m.name==name))add(db,'materials',{name,unit,stock:0,min_stock:0,unit_cost:0})})}
+const MANAGER=['pricing','save_price','save_pricing','refund','cancel','expenses','save_material','products','save_product','report','users','add_user','settings','export'];
 const H={
- state:db=>({user:USER,shift:openShift(db)||null,products:db.products.filter(p=>p.active).sort((a,b)=>a.category.localeCompare(b.category,'fa')),open:db.invoices.filter(i=>i.status=='open').map(i=>withName(db,i)),low:db.materials.filter(m=>m.stock<=m.min_stock),cafe:db.settings.cafe}),
+ pricing(db){seed(db);return{materials:db.materials,round:db.settings.round||1000,products:db.products.filter(p=>p.active).map(p=>({...p,pm:p.pm||'manual',cost:costOf(db,p)}))}},
+ save_price(db,d){const m=by(db,'materials',d.id),q=num(d.qty,'مقدار'),pr=money(d.price,'قیمت');need(m&&q>0&&pr>0,'مقدار و قیمت را وارد کنید');Object.assign(m,{pack_qty:q,pack_price:pr,unit_cost:pr/q});return{}},
+ save_pricing(db,d){if(d.round!=null){db.settings.round=Math.max(1,money(d.round))}
+  const set=(p,x)=>{if(x.pm!='manual')need(num(x.pv,'درصد یا ضریب')>0,'درصد یا ضریب را وارد کنید');p.pm=x.pm;p.pv=Number(x.pv)||0};
+  if(d.all)db.products.forEach(p=>set(p,d.all));
+  if(d.id){const p=by(db,'products',d.id);need(p,'آیتم پیدا نشد');p.recipe=d.recipe.map(r=>({material_id:r.material_id,qty:num(r.qty,'مقدار')}));set(p,d)}return{}},
+ state:db=>({user:USER,shift:openShift(db)||null,products:db.products.filter(p=>p.active).sort((a,b)=>a.category.localeCompare(b.category,'fa')),open:db.invoices.filter(i=>i.status=='open').map(i=>withName(db,i)),low:db.materials.filter(m=>m.min_stock>0&&m.stock<=m.min_stock),cafe:db.settings.cafe}),
  invoice:(db,d)=>{const i=by(db,'invoices',d.id);need(i,'فاکتور پیدا نشد');return withName(db,i)},
  save_invoice(db,d){need(d.items?.length,'سفارش خالی است');const sh=openShift(db);need(sh,'اول شیفت را باز کنید');
   let inv=d.id?by(db,'invoices',d.id):null;need(!d.id||inv?.status=='open','این فاکتور قابل ویرایش نیست');
@@ -78,7 +87,7 @@ const H={
  shift_report:(db,d)=>shiftReport(db,d.id||db.shifts.at(-1)?.id),
  shifts:db=>db.shifts.slice(-60).reverse().map(s=>({...s,user:by(db,'users',s.user_id)?.name})),
  expense(db,d){const s=openShift(db),fc=d.from_cash?1:0;need(s||!fc,'برای برداشت از صندوق باید شیفت باز باشد');const amount=money(d.amount);need(amount>0,'مبلغ را وارد کنید');let category=d.category||'سایر';need(category!='مرجوعی','دسته نامعتبر');
-  if(d.material_id){const m=by(db,'materials',d.material_id),q=num(d.qty,'مقدار');need(m&&q>0,'مقدار خرید را وارد کنید');const st=Math.max(m.stock,0);m.unit_cost=(st*m.unit_cost+amount)/(st+q);m.stock+=q;category='خرید مواد'}
+  if(d.material_id){const m=by(db,'materials',d.material_id),q=num(d.qty,'مقدار');need(m&&q>0,'مقدار خرید را وارد کنید');m.unit_cost=amount/q;m.pack_qty=q;m.pack_price=amount;m.stock+=q;category='خرید مواد'}
   add(db,'expenses',{shift_id:s?.id||null,category,title:d.title||'',amount,from_cash:fc,created:now()});return{}},
  expenses:db=>db.expenses.slice(-100).reverse(),
  materials:db=>db.materials,
@@ -108,7 +117,7 @@ async function run(name,d){
   FAILS=[0,0];USER={id:u.id,name:u.name,role:u.role};sessionStorage.setItem('u',JSON.stringify(USER));return{token:'local'}}
  USER??=JSON.parse(sessionStorage.getItem('u'));need(USER,'دوباره وارد شوید');
  need(!MANAGER.includes(name)||USER.role=='manager','این بخش فقط برای مدیر است');
- const out=await H[name](db,d);await write(db);return out}
+ const out=await H[name](db,d);if(['save_price','save_pricing','save_material','save_product','expense'].includes(name))reprice(db);await write(db);return out}
 // درخواست‌ها به ترتیب اجرا می‌شوند؛ اگر خطا بدهد چیزی ذخیره نمی‌شود
 function local(name,d){const p=QUEUE.then(()=>run(name,d));QUEUE=p.catch(()=>{});return p}
 async function restore(file){const db=JSON.parse(await file.text());need(TABLES.every(t=>Array.isArray(db[t]))&&db.settings,'فایل بکاپ معتبر نیست');await write(db)}
