@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="صندوق کافه"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><title>صندوق کافه</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Vazirmatn,Tahoma,sans-serif;background:#f6f2ec;color:#2b2118;font-size:15px}
+nav{padding-top:max(8px,env(safe-area-inset-top))!important;display:flex;gap:4px;overflow-x:auto;background:#3b2a1d;padding:8px;position:sticky;top:0;z-index:2}
+nav button{background:none;color:#fff;border:0;white-space:nowrap}nav button.on{background:#b9773c}
+main{padding:10px;max-width:1100px;margin:auto}
+button,input,select{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #cbbba8;background:#fff;color:inherit;max-width:100%}
+button{cursor:pointer}.p{background:#2f6b45;color:#fff;border:0}.d{background:#a33;color:#fff;border:0}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
+.cols{display:grid;gap:10px;grid-template-columns:1fr 360px}@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.grid button{min-height:70px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}.sp{flex:1}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #eee;text-align:right}.scroll{overflow-x:auto}
+.bar{height:14px;background:#b9773c;border-radius:4px;min-width:2px}.warn{background:#fff3cd}
+h3{margin:4px 0 8px}small{color:#776}label{display:flex;flex-direction:column;gap:3px;font-size:13px}
+#print{display:none}@media print{nav,main{display:none}#print{display:block;width:72mm;font-size:12px;color:#000}body{background:#fff}@page{margin:2mm}}
+input,select{font-size:16px}button{touch-action:manipulation}
+</style></head><body><nav id="nav"></nav><main id="main"></main><div id="print"></div><script src="store.js"></script><script src="app.js"></script></body></html>
