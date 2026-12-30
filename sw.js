@@ -1,4 +1,4 @@
-const C='cafe-v8',F=['./','index.html','app.js','store.js','manifest.json','icon.png'];
+const C='cafe-v9',F=['./','index.html','app.js','store.js','manifest.json','icon.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!=C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 // اول اینترنت (تا آپدیت‌ها زود برسند)، اگر نبود از حافظه
