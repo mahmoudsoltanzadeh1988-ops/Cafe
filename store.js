@@ -15,7 +15,23 @@ function fresh(){const db={seq:1000,settings:{cafe:'کافه',round:10000,seeded
  for(const [category,list] of Object.entries(M))list.split(',').forEach(x=>{const [name,p]=x.split(':');db.products.push({id:++db.seq,name,category,price:p*10000,active:1,recipe:[]})});
  [['شات اسپرسو','شات'],['شیر','میلی‌لیتر'],['لیوان','عدد'],['سیروپ','میلی‌لیتر']].forEach(([name,unit])=>db.materials.push({id:++db.seq,name,unit,stock:0,min_stock:0,unit_cost:0}));return db}
 // ارتقای اطلاعات قبلی بدون پاک شدن
-const up=db=>{db.codes??=[];db.log??=[];db.prices??=[];db.addons??=[];db.staff??=[];db.attendance??=[];return db};
+const up=db=>{db.codes??=[];db.log??=[];db.prices??=[];db.addons??=[];db.staff??=[];db.moves??=[];db.attendance??=[];if(!db.settings.opts_v)seedOpts(db);return db};
+const MILKY=/لته|کاپوچینو|موکا|کارامل ماکیاتو|کورتادو|هات چاکلت|دارک چاکلت|وایت چاکلت|ماسالا|^شیر|رومانو/;
+// گزینه‌های سفارش: نوع شیر، سیروپ، افزودنی (فقط یک بار ساخته می‌شود؛ قیمت‌ها را مدیر وارد می‌کند)
+function seedOpts(db){db.settings.opts_v=1;
+ db.addons.forEach(a=>a.group??=/سیروپ/.test(a.name)?'syrup':/^شیر/.test(a.name)?'milk':'extra');
+ const mat=(name,unit)=>(db.materials.find(m=>m.name==name)||add(db,'materials',{name,unit,stock:0,min_stock:0,unit_cost:0})).id;
+ db.settings.milk_id??=mat('شیر','میلی‌لیتر');
+ const seed=(group,list)=>{if(db.addons.some(a=>a.group==group))return;list.forEach(([name,material_id,qty])=>db.addons.push({id:++db.seq,group,name,price:0,material_id,qty}))};
+ seed('milk',['شیر فندق','شیر بادام','شیر نارگیل'].map(n=>[n,mat(n,'میلی‌لیتر'),0]));
+ seed('syrup',['سیروپ فندق','سیروپ وانیل','سیروپ کارامل'].map(n=>[n,mat(n,'میلی‌لیتر'),0]));
+ seed('extra',[['شات اضافه',mat('شات اسپرسو','شات'),1]]);
+ db.products.forEach(p=>p.opts??=MILKY.test(p.name)?['milk','syrup','extra']:p.category=='قهوه'?['syrup','extra']:[])}
+// مواد مصرفی یک آیتم؛ شیر انتخابی جای شیر معمولی را می‌گیرد
+function usage(db,p,ad){const milk=db.settings.milk_id,swap=ad.find(a=>a.group=='milk'&&a.material_id),use=[];let mq=0;
+ (p?.recipe||[]).forEach(r=>{if(swap&&r.material_id==milk)mq+=r.qty;else use.push({material_id:r.material_id,qty:r.qty})});
+ ad.forEach(a=>{if(a.material_id){const q=a===swap?mq:(a.qty||0);if(q)use.push({material_id:a.material_id,qty:q})}});return use}
+const useOf=(db,it)=>it.use||usage(db,by(db,'products',it.product_id),it.extra||[]);
 class Err extends Error{}
 const need=(c,m)=>{if(!c)throw new Err(m)};
 const num=(v,n='عدد',lo=0)=>{const f=Number(v||0);need(Number.isFinite(f)&&f>=lo&&f<1e12,n+' نامعتبر است');return f};
@@ -29,8 +45,7 @@ const openShift=db=>db.shifts.find(s=>!s.closed);
 const activeLots=(db,cid)=>db.lots.filter(l=>l.customer_id==cid&&l.remaining>0&&l.expires>now()).sort((a,b)=>a.expires-b.expires);
 const balance=(db,cid)=>sum(activeLots(db,cid),l=>l.remaining);
 const sms=(db,mobile,text)=>add(db,'sms',{mobile,text,status:'pending',created:now()});
-const stockMove=(db,inv,sign)=>inv.items.forEach(it=>(by(db,'products',it.product_id)?.recipe||[]).forEach(r=>{const m=by(db,'materials',r.material_id);if(m)m.stock+=sign*r.qty*it.qty}));
-const extraMove=(db,inv,sign)=>inv.items.forEach(it=>(it.extra||[]).forEach(a=>{const m=by(db,'materials',a.material_id);if(m)m.stock+=sign*(a.qty||0)*it.qty}));
+const stockMove=(db,inv,sign)=>inv.items.forEach(it=>useOf(db,it).forEach(r=>{const m=by(db,'materials',r.material_id);if(m)m.stock+=sign*r.qty*it.qty}));
 const withName=(db,i)=>{const c=by(db,'customers',i.customer_id);return{...i,customer:c?.name||null,mobile:c?.mobile||''}};
 function byName(list){const m={};list.forEach(i=>i.items.forEach(x=>{const r=m[x.name]??={name:x.name,qty:0,total:0,cost:0};r.qty+=x.qty;r.total+=x.qty*x.price;r.cost+=x.qty*x.cost}));return Object.values(m).sort((a,b)=>b.qty-a.qty)}
 function shiftReport(db,sid){const s=by(db,'shifts',sid);need(s,'شیفت پیدا نشد');
@@ -38,8 +53,9 @@ function shiftReport(db,sid){const s=by(db,'shifts',sid);need(s,'شیفت پید
  const sums={n:inv.length,cash:sum(inv,i=>i.cash),card:sum(inv,i=>i.card),credit:sum(inv,i=>i.credit_used),discount:sum(inv,i=>i.discount),vat:sum(inv,i=>i.vat||0)};
  const items=byName(db.invoices.filter(i=>i.shift_id==s.id&&i.status=='paid'&&!pending(i))),cogs=Math.round(sum(items,x=>x.cost));
  const end=s.closed||now()+60,given=db.invoices.filter(i=>i.debt_at>=s.opened&&i.debt_at<=end&&['debt','paid','refunded'].includes(i.status)),got=db.invoices.filter(i=>i.settled_by&&i.shift_id==s.id&&['paid','refunded'].includes(i.status)),wait=db.invoices.filter(i=>i.shift_id==s.id&&i.status=='paid'&&pending(i));
- return{debtGiven:{n:given.length,sum:sum(given,total)},settled:{n:got.length,cash:sum(got,i=>i.cash),card:sum(got,i=>i.card),credit:sum(got,i=>i.credit_used)},wait:{n:wait.length,sum:sum(wait,i=>i.cash+i.card)},sales:sum(inv.filter(i=>i.status=='paid'),i=>i.cash+i.card-(i.vat||0)),cogs,spent:sum(ex.filter(e=>e.category!='مرجوعی'),e=>e.amount),shift:{...s,user:by(db,'users',s.user_id)?.name},sums,items:byName(db.invoices.filter(i=>i.shift_id==s.id&&i.status=='paid'&&!pending(i))),
-  expected_cash:s.open_cash+sums.cash-sum(ex.filter(e=>e.from_cash),e=>e.amount),expected_card:sums.card-sum(ex.filter(e=>!e.from_cash&&e.category=='مرجوعی'),e=>e.amount)}}
+ const moves=db.moves.filter(m=>m.shift_id==s.id),mv=t=>sum(moves.filter(m=>m.type==t),m=>m.amount);
+ return{moves,moveIn:mv('in'),moveOut:mv('out'),debtGiven:{n:given.length,sum:sum(given,total)},settled:{n:got.length,cash:sum(got,i=>i.cash),card:sum(got,i=>i.card),credit:sum(got,i=>i.credit_used)},wait:{n:wait.length,sum:sum(wait,i=>i.cash+i.card)},sales:sum(inv.filter(i=>i.status=='paid'),i=>i.cash+i.card-(i.vat||0)),cogs,spent:sum(ex.filter(e=>e.category!='مرجوعی'),e=>e.amount),shift:{...s,user:by(db,'users',s.user_id)?.name},sums,items:byName(db.invoices.filter(i=>i.shift_id==s.id&&i.status=='paid'&&!pending(i))),
+  expected_cash:s.open_cash+mv('in')-mv('out')+sums.cash-sum(ex.filter(e=>e.from_cash),e=>e.amount),expected_card:sums.card-sum(ex.filter(e=>!e.from_cash&&e.category=='مرجوعی'),e=>e.amount)}}
 const costOf=(db,p)=>{if(!p.recipe.length)return null;let c=0;for(const r of p.recipe){const m=by(db,'materials',r.material_id);if(!m||!m.unit_cost)return null;c+=r.qty*m.unit_cost}return Math.round(c)};
 function reprice(db){const step=db.settings.round||1000;db.products.forEach(p=>{const c=costOf(db,p);if(c==null||!p.pv||!['pct','mul'].includes(p.pm))return;p.price=Math.ceil((p.pm=='pct'?c*(100+p.pv)/100:c*p.pv)/step-1e-9)*step})}
 const jfmt=new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric'});
@@ -56,7 +72,7 @@ const creditMax=(db,cid,list)=>Math.min(balance(db,cid),sum(list.filter(i=>!i.di
 // تسویه‌های انجام‌شده
 function settledList(db,from=0,to=1e12){const g={};db.invoices.filter(i=>i.settled_by&&['paid','refunded'].includes(i.status)&&i.paid>=from&&i.paid<to).forEach(i=>{const k=i.customer_id+'_'+i.paid,r=g[k]??={key:k,at:i.paid,by:i.settled_by,customer:by(db,'customers',i.customer_id)?.name||'',cash:0,card:0,credit:0,ids:[],nos:[],refunded:0};r.cash+=i.cash;r.card+=i.card;r.credit+=i.credit_used;r.ids.push(i.id);r.nos.push(i.no);if(i.status=='refunded')r.refunded=1});return Object.values(g).sort((a,b)=>b.at-a.at)}
 const pending=i=>(i.status=='paid'||i.status=='debt')&&i.first_paid>0&&now()-i.first_paid<900;
-function undo(db,inv){inv.uses.forEach(u=>by(db,'lots',u.lot_id).remaining+=u.amount);claw(db,inv);stockMove(db,inv,1);extraMove(db,inv,1);
+function undo(db,inv){inv.uses.forEach(u=>by(db,'lots',u.lot_id).remaining+=u.amount);claw(db,inv);stockMove(db,inv,1);
  Object.assign(inv,{status:'open',uses:[],cash:0,card:0,credit_used:0})}
 const total=i=>i.subtotal-i.discount+(i.vat||0);
 const snap=i=>({items:i.items.map(x=>({name:x.name,qty:x.qty,price:x.price,note:x.note||''})),discount:i.discount,total:total(i),debt:i.status=='debt'});
@@ -72,8 +88,8 @@ function closeInv(db,inv){if(inv.code_id){const c=by(db,'codes',inv.code_id);if(
  if(inv.discount&&inv.discLogged!=inv.discount){logIt(db,'discount',inv,null,{...snap(inv),pct:inv.pct,by:inv.disc_by,code:by(db,'codes',inv.code_id)?.code||''});inv.discLogged=inv.discount}
  if(inv.before){logIt(db,'edit',inv,inv.before,snap(inv));delete inv.before}
  inv.first_paid??=now();inv.editing=false;delete inv.prev}
-const MANAGER=['fix_settle','add_credit','remove_credit','delete_cancelled','attendance','save_staff','delete_staff','clock','save_att','delete_att','attend_report','pay_salary','codes','add_code','delete_code','audit','prices','delete_material','set_limit','set_role','delete_user','discounts','dashboard','backed_up','delete_expense','edit_customer','delete_customer','change_user','cancelled','save_addon','pricing','save_price','save_pricing','refund','cancel','expenses','save_material','products','save_product','report','users','add_user','settings','export'];
-const CASHIER=['find','settled','debtors','settle','credit_sale','cancel','state','invoice','save_invoice','pay','customers','customer','add_customer','open_shift','bar','bar_done','invoice_sms','sms_done','edit_paid','cancel_paid'];
+const MANAGER=['set_note','delete_product','set_milk','milk','usage','fix_settle','add_credit','remove_credit','delete_cancelled','attendance','save_staff','delete_staff','clock','save_att','delete_att','attend_report','pay_salary','codes','add_code','delete_code','audit','prices','delete_material','set_limit','set_role','delete_user','discounts','dashboard','backed_up','delete_expense','edit_customer','delete_customer','change_user','cancelled','save_addon','pricing','save_price','save_pricing','refund','cancel','expenses','save_material','products','save_product','report','users','add_user','settings','export'];
+const CASHIER=['toggle_out','cash_move','find','settled','debtors','settle','credit_sale','cancel','state','invoice','save_invoice','pay','customers','customer','add_customer','open_shift','bar','bar_done','invoice_sms','sms_done','edit_paid','cancel_paid'];
 function custFields(db,d,id){const name=String(d.name||'').trim(),mobile=String(d.mobile||'').trim(),referrer_id=d.referrer_id||null;need(name,'نام را وارد کنید');need(/^09\d{9}$/.test(mobile),'موبایل باید 11 رقم و با 09 باشد');need(!db.customers.some(c=>!c.deleted&&c.mobile==mobile&&c.id!=id),'این موبایل قبلاً ثبت شده');
  if(referrer_id){const r=by(db,'customers',referrer_id);need(r&&!r.deleted,'معرف پیدا نشد');need(r.id!=id,'مشتری نمی‌تواند معرف خودش باشد');need(r.referrer_id!=id||!id,'این دو نفر نمی‌توانند معرف هم باشند')}
  return{name,mobile,referrer_id,national_code:String(d.national_code||'').trim(),birth:String(d.birth||''),address:String(d.address||'').trim().slice(0,200)}}
@@ -85,12 +101,12 @@ const H={
   const wait=db.invoices.filter(i=>i.status=='paid'&&pending(i));return{wait:{n:wait.length,sum:sum(wait,i=>i.cash+i.card)},sales:sum(today,net),n:today.length,top:byName(today)[0]?.name||'—',low:db.materials.filter(m=>m.min_stock>0&&m.stock<=m.min_stock).length,week,recent:final.slice().sort((a,b)=>b.paid-a.paid).slice(0,4).map(i=>withName(db,i)),backedUp:(db.settings.lastBackup||0)>start/1000}},
  backed_up(db){db.settings.lastBackup=now();return{}},
  delete_expense(db,d){db.attendance.forEach(a=>{if(a.paid==d.id)delete a.paid});db.expenses=db.expenses.filter(e=>e.id!=d.id||e.category=='مرجوعی');return{}},
- pricing(db){return{materials:db.materials,round:db.settings.round||1000,products:db.products.filter(p=>p.active).map(p=>({...p,pm:p.pm||'manual',cost:costOf(db,p)}))}},
+ pricing(db){return{materials:db.materials,round:db.settings.round||1000,products:db.products.filter(p=>!p.deleted).map(p=>({...p,pm:p.pm||'manual',cost:costOf(db,p)}))}},
  save_price(db,d){const m=by(db,'materials',d.id),q=num(d.qty,'مقدار'),pr=money(d.price,'قیمت');need(m&&q>0&&pr>0,'مقدار و قیمت را وارد کنید');Object.assign(m,{pack_qty:q,pack_price:pr,unit_cost:pr/q});return{}},
  save_pricing(db,d){if(d.round!=null){db.settings.round=Math.max(1,money(d.round))}
   const set=(p,x)=>{if(x.pm!='manual')need(num(x.pv,'درصد یا ضریب')>0,'درصد یا ضریب را وارد کنید');p.pm=x.pm;p.pv=Number(x.pv)||0};
   if(d.all)db.products.forEach(p=>set(p,d.all));
-  if(d.id){const p=by(db,'products',d.id);if(p&&d.pm=='manual'&&d.price!=null)p.price=money(d.price,'قیمت');need(p,'آیتم پیدا نشد');p.recipe=d.recipe.map(r=>({material_id:r.material_id,qty:num(r.qty,'مقدار')}));set(p,d)}return{}},
+  if(d.id){const p=by(db,'products',d.id);if(p&&d.pm=='manual'&&d.price!=null)p.price=money(d.price,'قیمت');need(p,'آیتم پیدا نشد');p.recipe=d.recipe.map(r=>({material_id:r.material_id,qty:num(r.qty,'مقدار')}));set(p,d);if(d.name!=null){need(String(d.name).trim(),'نام را وارد کنید');Object.assign(p,{name:String(d.name).trim(),category:String(d.category||'').trim(),active:d.active?1:0})}}return{}},
  state:db=>({sounds:db.settings.sounds||{ok:0,err:0},occasion:db.settings.occasion||{},user:USER,shift:openShift(db)||null,products:db.products.filter(p=>p.active),ui:db.settings.ui||{},open:db.invoices.filter(i=>i.status=='open').map(i=>withName(db,i)),low:db.materials.filter(m=>m.min_stock>0&&m.stock<=m.min_stock),cafe:db.settings.cafe,receipt:db.settings.receipt||{},recent:db.invoices.filter(pending).reverse().map(i=>withName(db,i)),addons:db.addons||[],
   top:(()=>{const n={};db.invoices.filter(i=>i.status=='paid').slice(-500).forEach(i=>i.items.forEach(x=>n[x.product_id]=(n[x.product_id]||0)+x.qty));const l=Object.keys(n).sort((a,b)=>n[b]-n[a]).map(Number);db.products.filter(p=>p.active).slice(0,8).forEach(p=>l.includes(p.id)||l.push(p.id));return l.slice(0,8)})()}),
  invoice:(db,d)=>{const i=by(db,'invoices',d.id);need(i,'فاکتور پیدا نشد');return withName(db,i)},
@@ -100,9 +116,10 @@ const H={
   const count=(l,f)=>l.reduce((m,x)=>(m[f(x)]=(m[f(x)]||0)+Math.trunc(num(x.qty,'تعداد',1)),m),{});
   const want=count(d.items,key),mgr=USER.role=='manager';
   const items=Object.entries(want).map(([k,qty])=>{const cut=k.indexOf('|'),[pid,ids]=k.slice(0,cut).split(':'),n=k.slice(cut+1),p=by(db,'products',pid);need(p,'آیتم پیدا نشد');
-   const ad=ids.split(',').filter(Boolean).map(a=>db.addons.find(z=>z.id==a)||(inv?.items.flatMap(x=>x.extra||[]).find(z=>z.id==a)));need(ad.every(Boolean),'افزودنی پیدا نشد');
+   const ad=ids.split(',').filter(Boolean).map(a=>db.addons.find(z=>z.id==a)||(inv?.items.flatMap(x=>x.extra||[]).find(z=>z.id==a)));need(ad.every(Boolean),'افزودنی پیدا نشد');need(ad.filter(a=>a.group=='milk').length<2,'فقط یک نوع شیر');const use=usage(db,p,ad);
    const unit=id=>by(db,'materials',id)?.unit_cost||0;
-   return{product_id:p.id,name:[p.name,...ad.map(a=>a.name)].join(' + '),note:n,qty,price:p.price+sum(ad,a=>a.price),cost:sum(p.recipe,r=>r.qty*unit(r.material_id))+sum(ad,a=>(a.qty||0)*unit(a.material_id)),addons:ad.map(a=>a.id),extra:ad.map(a=>({...a}))}});
+   return{product_id:p.id,name:[p.name,...ad.map(a=>a.name)].join(' + '),note:n,qty,price:p.price+sum(ad,a=>a.price),cost:sum(use,r=>r.qty*unit(r.material_id)),use,addons:ad.map(a=>a.id),extra:ad.map(a=>({...a}))}});
+  const ids=x=>x.product_id+':'+[...(x.addons||[])].sort((a,b)=>a-b);items.forEach(x=>{const o=inv?.items.find(y=>ids(y)==ids(x));if(o)x.price=o.price});
   const subtotal=sum(items,x=>x.price*x.qty);
   let pct=inv?.pct||0,code_id=inv?.code_id||null;
   if(d.code){const c=findCode(db,d.code,'discount');need(!c.used||c.used.invoice_id==inv?.id,'این کد قبلاً استفاده شده');need(!db.invoices.some(i=>i.status=='open'&&i.code_id==c.id&&i.id!=inv?.id),'این کد روی سفارش باز دیگری است');pct=c.pct;code_id=c.id}
@@ -111,8 +128,8 @@ const H={
   const discount=pct?Math.round(subtotal*pct/100):0,customer_id=d.customer_id||null;need(!customer_id||by(db,'customers',customer_id),'مشتری پیدا نشد');
   const old=count(inv?.items||[],base),neu=count(items,base),reduced=Object.entries(old).some(([k,q])=>(neu[k]||0)<q),before=inv&&!inv.editing&&reduced?snap(inv):null;
   const changed=!inv||JSON.stringify(inv.items.map(x=>[key(x),x.qty]).sort())!=JSON.stringify(Object.entries(want).sort());
-  if(!inv){const day=new Date().toDateString(),no=1+Math.max(0,...db.invoices.filter(i=>new Date(i.created*1000).toDateString()==day).map(i=>i.no||0));
-   inv=add(db,'invoices',{no,shift_id:sh.id,user_id:USER.id,status:'open',credit_used:0,cash:0,card:0,created:now(),uses:[],bar_done:0})}
+  if(!inv){const day=new Date(sh.opened*1000).toDateString(),no=1+Math.max(0,...db.invoices.filter(i=>(i.day||new Date(i.created*1000).toDateString())==day).map(i=>i.no||0));
+   inv=add(db,'invoices',{no,day,shift_id:sh.id,user_id:USER.id,status:'open',credit_used:0,cash:0,card:0,created:now(),uses:[],bar_done:0})}
   const disc_by=!pct?null:pct==inv.pct&&inv.disc_by?inv.disc_by:USER.name;
   Object.assign(inv,{customer_id,table_no:'',subtotal,discount,pct,code_id,disc_by,items,vat:d.vat?Math.round((subtotal-discount)*0.1):0,note:String(d.note||'').slice(0,200)});if(changed)inv.bar_done=0;
   if(before)logIt(db,'edit',inv,before,snap(inv));return{id:inv.id}},
@@ -122,19 +139,19 @@ const H={
   need(credit+cash+card==t,'جمع پرداخت‌ها با مبلغ فاکتور برابر نیست');
   if(cust)useCredit(db,inv,cust.id,credit);
   Object.assign(inv,{status:'paid',credit_used:credit,cash,card,paid:now(),shift_id:sh.id,split:(d.split||[]).map(p=>({name:String(p.name),amount:money(p.amount),method:p.method}))});
-  closeInv(db,inv);stockMove(db,inv,-1);extraMove(db,inv,-1);reward(db,inv);bdayMark(db,inv);return{id:inv.id}},
+  closeInv(db,inv);stockMove(db,inv,-1);reward(db,inv);bdayMark(db,inv);if(inv.customer_id)inv.credit_left=balance(db,inv.customer_id);return{id:inv.id}},
  credit_sale(db,d){const inv=by(db,'invoices',d.id);need(inv?.status=='open','فاکتور باز نیست');const sh=openShift(db);need(sh,'اول شیفت را باز کنید');
   const c=by(db,'customers',inv.customer_id);need(c,'برای نسیه اول مشتری را انتخاب کنید');const t=total(inv);need(t>0,'مبلغ فاکتور صفر است');
   need(c.limit==null||owed(db,c.id)+t<=c.limit,`سقف بدهی این مشتری ${Number(c.limit).toLocaleString('en-US')} ریال است و بدهی فعلی ${owed(db,c.id).toLocaleString('en-US')} ریال`);
   let code=null;if(USER.role!='manager'&&!(inv.debt_ok>=t&&inv.debt_cid==c.id)){code=findCode(db,d.code,'debt');need(!code.used,'این کد قبلاً استفاده شده')}
   Object.assign(inv,{status:'debt',debt_at:now(),shift_id:sh.id,debt_by:USER.name,debt_ok:t,debt_cid:c.id});if(code)useCode(db,code,inv,t);
-  closeInv(db,inv);stockMove(db,inv,-1);extraMove(db,inv,-1);return{id:inv.id}},
+  closeInv(db,inv);stockMove(db,inv,-1);return{id:inv.id}},
  debtors(db){return db.customers.map(c=>{const l=db.invoices.filter(i=>i.status=='debt'&&i.customer_id==c.id);return{id:c.id,name:c.name,mobile:c.mobile,limit:c.limit??null,total:sum(l,total),credit:creditMax(db,c.id,l),invoices:l.map(i=>({id:i.id,no:i.no,at:i.debt_at,by:i.debt_by,total:total(i),items:i.items.map(x=>({name:x.name,qty:x.qty}))}))}}).filter(c=>c.total>0||c.limit!=null)},
  set_limit(db,d){const c=by(db,'customers',d.id);need(c&&!c.deleted,'مشتری پیدا نشد');c.limit=d.limit===''||d.limit==null?null:money(d.limit,'سقف');return{}},
  settle(db,d){const sh=openShift(db);need(sh,'اول شیفت را باز کنید');const l=db.invoices.filter(i=>i.status=='debt'&&i.customer_id==d.id);need(l.length,'بدهی ندارد');
   let cash=money(d.cash),card=money(d.card),credit=money(d.credit);need(credit<=creditMax(db,d.id,l),'این مقدار اعتبار قابل استفاده نیست');need(cash+card+credit==sum(l,total),'بدهی باید کامل تسویه شود');
   const at=now();for(const i of l){const t=total(i),c=i.discount?0:Math.min(credit,Math.floor(t/2));credit-=c;const due=t-c,x=Math.min(cash,due);cash-=x;card-=due-x;useCredit(db,i,d.id,c);
-   Object.assign(i,{status:'paid',cash:x,card:due-x,credit_used:c,paid:at,shift_id:sh.id,first_paid:0,settled_by:USER.name});reward(db,i)}bdayMark(db,l[0]);return{ids:l.map(i=>i.id),nos:l.map(i=>i.no)}},
+   Object.assign(i,{status:'paid',cash:x,card:due-x,credit_used:c,paid:at,shift_id:sh.id,first_paid:0,settled_by:USER.name});reward(db,i)}bdayMark(db,l[0]);l.forEach(i=>i.credit_left=balance(db,d.id));return{ids:l.map(i=>i.id),nos:l.map(i=>i.no)}},
  settled:db=>settledList(db).slice(0,40),
  fix_settle(db,d){const l=(d.ids||[]).map(id=>by(db,'invoices',id));need(l.length&&l.every(i=>i&&i.status=='paid'&&i.settled_by),'این تسویه قابل اصلاح نیست');
   const name=by(db,'customers',l[0].customer_id)?.name||'',before={cash:sum(l,i=>i.cash),card:sum(l,i=>i.card),credit:sum(l,i=>i.credit_used),by:l[0].settled_by,at:l[0].paid};let after;
@@ -168,18 +185,29 @@ const H={
    const off=Math.max(0,lot.amount-lot.remaining-spent);lot.amount=lot.remaining=0;let owe=spent;
    for(const o of activeLots(db,lot.customer_id)){const t=Math.min(owe,o.remaining);owe-=t;o.remaining-=t}
    by(db,'customers',lot.customer_id).debt+=owe+off}
-  logIt(db,'refund',inv,snap(inv),null);if(d.restock){stockMove(db,inv,1);extraMove(db,inv,1)}inv.status='refunded';inv.refunded=now();
+  logIt(db,'refund',inv,snap(inv),null);if(d.restock){stockMove(db,inv,1);}inv.status='refunded';inv.refunded=now();
   for(const [amount,fc,label] of [[inv.cash,1,'نقدی'],[inv.card,0,'کارتی (دستی برگردانید)']])if(amount)add(db,'expenses',{shift_id:sh.id,category:'مرجوعی',title:`برگشت ${label} فاکتور ${inv.id}`,amount,from_cash:fc,created:now()});return{}},
  cancel(db,d){const i=by(db,'invoices',d.id);need(i?.status=='open','فاکتور باز نیست');logIt(db,'cancel',i,i.before||snap(i),null);i.cancelled=now();i.status='cancelled';return{}},
- history:db=>db.invoices.filter(i=>['paid','refunded'].includes(i.status)&&!pending(i)).sort((a,b)=>b.paid-a.paid).slice(0,100).map(i=>withName(db,i)),
+ history(db,d){const l=db.invoices.filter(i=>['paid','refunded'].includes(i.status)&&!pending(i)).sort((a,b)=>b.paid-a.paid);return{total:l.length,list:l.slice(0,d.n||100).map(i=>withName(db,i))}},
+ toggle_out(db,d){const p=by(db,'products',d.id);need(p,'آیتم پیدا نشد');p.out=p.out?0:1;return{}},
+ cash_move(db,d){const sh=openShift(db);need(sh,'اول شیفت را باز کنید');const amount=money(d.amount),title=String(d.title||'').trim().slice(0,100);need(amount>0,'مبلغ را وارد کنید');need(title,'علت را بنویسید');db.moves.push({id:++db.seq,shift_id:sh.id,type:d.type=='in'?'in':'out',amount,title,at:now(),user:USER.name});return{}},
+ set_note(db,d){const c=by(db,'customers',d.id);need(c,'مشتری پیدا نشد');c.note=String(d.note||'').slice(0,1000);return{}},
+ delete_product(db,d){const p=by(db,'products',d.id);need(p,'آیتم پیدا نشد');p.active=0;p.deleted=1;return{}},
  bar:db=>db.invoices.filter(i=>!i.bar_done&&['open','paid','debt'].includes(i.status)&&i.created>now()-DAY).map(i=>withName(db,i)),
  addons:db=>db.addons||[],
- save_addon(db,d){db.addons??=[];if(d.remove){db.addons=db.addons.filter(a=>a.id!=d.id);return{}}need(d.name,'نام افزودنی را وارد کنید');const v={name:d.name,price:money(d.price,'قیمت'),material_id:d.material_id||null,qty:num(d.qty,'مقدار')};d.id?Object.assign(db.addons.find(a=>a.id==d.id),v):db.addons.push({id:++db.seq,...v});return{}},
+ set_milk(db,d){db.settings.milk_id=+d.id||0;return{}},
+ milk:db=>({id:db.settings.milk_id||0}),
+ usage(db,d){const l=db.invoices.filter(i=>['paid','debt'].includes(i.status)&&i.created>=d.from),first=Math.min(...db.invoices.map(i=>i.created),now()),days=Math.max(1,Math.ceil((now()-Math.max(d.from,first))/DAY)),u={};
+  l.forEach(i=>i.items.forEach(it=>useOf(db,it).forEach(r=>u[r.material_id]=(u[r.material_id]||0)+r.qty*it.qty)));
+  return{days,list:db.materials.map(m=>({name:m.name,unit:m.unit,stock:m.stock,used:u[m.id]||0,left:u[m.id]?Math.max(0,Math.floor(m.stock/(u[m.id]/days))):null})).filter(x=>x.used).sort((a,b)=>b.used*1-a.used*1)}},
+ save_addon(db,d){db.addons??=[];if(d.remove){db.addons=db.addons.filter(a=>a.id!=d.id);return{}}need(d.name,'نام افزودنی را وارد کنید');const v={group:['milk','syrup'].includes(d.group)?d.group:'extra',name:d.name,price:money(d.price,'قیمت'),material_id:d.material_id||null,qty:num(d.qty,'مقدار')};d.id?Object.assign(db.addons.find(a=>a.id==d.id),v):db.addons.push({id:++db.seq,...v});return{}},
  invoice_sms(db,d){const l=db.lots.find(x=>x.invoice_id==d.id),c=l&&by(db,'customers',l.customer_id);if(!c)return null;return db.sms.filter(m=>m.status=='pending'&&m.mobile==c.mobile).at(-1)||null},
  bar_done(db,d){const i=by(db,'invoices',d.id);if(i)i.bar_done=1;return{}},
  customers(db,d){const q=String(d.q||''),last={};db.invoices.forEach(i=>{if((i.status=='paid'||i.status=='debt')&&i.customer_id)last[i.customer_id]=Math.max(last[i.customer_id]||0,i.paid)});
   return db.customers.filter(c=>!c.deleted&&(c.name.includes(q)||c.mobile.includes(q))).map(c=>({...c,referrer:by(db,'customers',c.referrer_id)?.name,refs:db.customers.filter(x=>!x.deleted&&x.referrer_id==c.id).length,credit:balance(db,c.id),owed:owed(db,c.id),last:last[c.id]||null}))},
- customer(db,d){const u=by(db,'customers',d.id);need(u,'مشتری پیدا نشد');return{bday:!!bdayNear(u),referrer:by(db,'customers',u.referrer_id)?.name||null,usual:db.invoices.filter(i=>i.customer_id==u.id&&i.status=='paid').at(-1)?.items||[],info:u,owed:owed(db,u.id),credit:balance(db,u.id),lots:activeLots(db,u.id),refs:db.customers.filter(x=>x.referrer_id==u.id),favorites:byName(db.invoices.filter(i=>i.customer_id==u.id&&i.status=='paid')).slice(0,10)}},
+ customer(db,d){const u=by(db,'customers',d.id);need(u,'مشتری پیدا نشد');const mine=db.invoices.filter(i=>i.customer_id==u.id&&['paid','debt','refunded'].includes(i.status)).map(i=>({id:i.id,no:i.no,at:i.paid||i.debt_at,status:i.status,total:total(i),items:i.items.map(x=>({name:x.name,qty:x.qty}))})).sort((a,b)=>b.at-a.at),good=mine.filter(i=>i.status!='refunded'),days=[...new Set(good.map(i=>new Date(i.at*1000).toDateString()))],hrs={};good.forEach(i=>{const h=new Date(i.at*1000).getHours();hrs[h]=(hrs[h]||0)+1});
+  const stats={orders:good.length,visits:days.length,spent:sum(good,i=>i.total),avg:good.length?Math.round(sum(good,i=>i.total)/good.length):0,first:good.at(-1)?.at||0,last:good[0]?.at||0,gap:days.length>1?Math.round((new Date(days[0])-new Date(days.at(-1)))/864e5/(days.length-1)):null,hour:Object.keys(hrs).sort((a,b)=>hrs[b]-hrs[a])[0]??null};
+  return{history:mine.slice(0,100),stats,bday:!!bdayNear(u),referrer:by(db,'customers',u.referrer_id)?.name||null,usual:db.invoices.filter(i=>i.customer_id==u.id&&i.status=='paid').at(-1)?.items||[],info:u,owed:owed(db,u.id),credit:balance(db,u.id),lots:activeLots(db,u.id),refs:db.customers.filter(x=>x.referrer_id==u.id),favorites:byName(db.invoices.filter(i=>i.customer_id==u.id&&i.status=='paid')).slice(0,10)}},
  add_customer(db,d){const v=custFields(db,d);return{id:add(db,'customers',{...v,debt:0,created:now()}).id}},
  edit_customer(db,d){const c=by(db,'customers',d.id);need(c&&!c.deleted,'مشتری پیدا نشد');Object.assign(c,custFields(db,d,c.id));return{}},
  delete_customer(db,d){const c=by(db,'customers',d.id);need(c,'مشتری پیدا نشد');need(!db.invoices.some(i=>i.status=='open'&&i.customer_id==c.id),'این مشتری سفارش باز دارد');need(!owed(db,c.id),'این مشتری بدهی دارد');c.deleted=1;db.sms=db.sms.filter(m=>!(m.mobile==c.mobile&&m.status=='pending'));return{}},
@@ -193,8 +221,8 @@ const H={
  expenses:db=>db.expenses.slice(-100).reverse(),
  materials:db=>db.materials,
  save_material(db,d){const v={name:String(d.name||'').trim(),unit:d.unit||'',stock:num(d.stock,'موجودی',-1e11),min_stock:num(d.min_stock,'حداقل'),unit_cost:num(d.unit_cost,'قیمت واحد')};need(v.name,'نام ماده را وارد کنید');d.id?Object.assign(by(db,'materials',d.id),v):add(db,'materials',v);return{}},
- products:db=>db.products,
- save_product(db,d){const v={name:String(d.name||'').trim(),category:d.category||'',price:money(d.price,'قیمت'),active:d.active?1:0,recipe:(d.recipe||[]).map(r=>({material_id:+r.material_id,qty:num(r.qty,'مقدار')}))};need(v.name,'نام را وارد کنید');d.id?Object.assign(by(db,'products',d.id),v):add(db,'products',v);return{}},
+ products:db=>db.products.filter(p=>!p.deleted),
+ save_product(db,d){const v={name:String(d.name||'').trim(),category:d.category||'',price:money(d.price,'قیمت'),active:d.active?1:0,recipe:(d.recipe||[]).map(r=>({material_id:+r.material_id,qty:num(r.qty,'مقدار')})),opts:(d.opts||[]).filter(o=>['milk','syrup','extra'].includes(o))};need(v.name,'نام را وارد کنید');d.id?Object.assign(by(db,'products',d.id),v):add(db,'products',v);return{}},
  report(db,d){const inv=db.invoices.filter(i=>i.status=='paid'&&!pending(i)&&i.paid>=d.from&&i.paid<d.to).sort((a,b)=>a.paid-b.paid);
   const s={n:inv.length,sales:sum(inv,i=>i.cash+i.card-(i.vat||0)),credit:sum(inv,i=>i.credit_used),discount:sum(inv,i=>i.discount)},products=byName(inv),daily={},hours=Array(24).fill(0),ex={};
   inv.forEach(i=>{const t=new Date(i.paid*1000),k=[t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-');daily[k]=(daily[k]||0)+i.cash+i.card-(i.vat||0);hours[t.getHours()]++});
@@ -213,7 +241,7 @@ const H={
  delete_code(db,d){const c=by(db,'codes',d.id);need(c&&!c.used,'کد استفاده‌شده حذف نمی‌شود');need(!db.invoices.some(i=>i.status=='open'&&i.code_id==c.id),'این کد روی سفارش باز است');c.deleted=1;return{}},
  audit:db=>db.log.slice(-300).reverse(),
  prices:db=>db.prices.slice(-300).reverse(),
- delete_material(db,d){db.materials=db.materials.filter(m=>m.id!=d.id);db.products.forEach(p=>p.recipe=p.recipe.filter(r=>r.material_id!=d.id));db.addons.forEach(a=>{if(a.material_id==d.id)a.material_id=null});return{}},
+ delete_material(db,d){db.materials=db.materials.filter(m=>m.id!=d.id);db.products.forEach(p=>p.recipe=p.recipe.filter(r=>r.material_id!=d.id));db.addons.forEach(a=>{if(a.material_id==d.id)a.material_id=null});if(db.settings.milk_id==d.id)db.settings.milk_id=0;return{}},
  discounts(db,d){const l=db.invoices.filter(i=>['paid','debt'].includes(i.status)&&i.discount>0&&!pending(i)&&(i.paid||i.debt_at)>=d.from&&(i.paid||i.debt_at)<d.to).map(i=>({...withName(db,i),at:i.paid||i.debt_at,total:total(i),code:by(db,'codes',i.code_id)?.code||''})).sort((a,b)=>b.at-a.at);return{list:l,sum:sum(l,i=>i.discount)}},
  settings(db,d){if('cafe'in d)db.settings.cafe=String(d.cafe);if(d.receipt)db.settings.receipt=d.receipt;if(d.ui)db.settings.ui=d.ui;if(d.sounds)db.settings.sounds={ok:+d.sounds.ok||0,err:+d.sounds.err||0};if(d.occasion)db.settings.occasion=d.occasion;return{sounds:db.settings.sounds||{ok:0,err:0},occasion:db.settings.occasion||{},ui:db.settings.ui||{},receipt:db.settings.receipt||{},cafe:db.settings.cafe,pending:db.sms.filter(m=>m.status=='pending')}},
  sms_done(db,d){const m=by(db,'sms',d.id);if(m)m.status='sent';return{}},
@@ -231,7 +259,7 @@ async function run(name,d){
  USER??=JSON.parse(sessionStorage.getItem('u'));need(USER,'دوباره وارد شوید');const me=db.users.find(u=>u.id==USER.id&&!u.deleted);need(me,'دوباره وارد شوید');USER.role=me.role;
  need(USER.role=='manager'||CASHIER.includes(name),'این بخش فقط برای مدیر است');
  const priceMap=()=>new Map([...db.products.map(p=>['p'+p.id,['menu',p.name,p.price]]),...db.materials.map(m=>['m'+m.id,['material',m.name+(m.unit?' (هر '+m.unit+')':''),Math.round(m.unit_cost)]]),...db.addons.map(a=>['a'+a.id,['menu','افزودنی '+a.name,a.price]])]),was=priceMap();
- const out=await H[name](db,d);if(name=='state'&&USER.role!='manager')out.low=[];if(['save_price','save_pricing','save_material','delete_material','save_product','expense'].includes(name))reprice(db);
+ const out=await H[name](db,d);if(name=='state'&&USER.role!='manager')out.low=out.low.map(m=>({name:m.name}));if(['save_price','save_pricing','save_material','delete_material','save_product','expense'].includes(name))reprice(db);
  for(const [k,[kind,n,price]] of priceMap()){const o=was.get(k);if(o&&o[2]!=price)add(db,'prices',{at:now(),kind,name:n,old:o[2],new:price,user:USER.name})}
  await write(db);return out}
 // درخواست‌ها به ترتیب اجرا می‌شوند؛ اگر خطا بدهد چیزی ذخیره نمی‌شود
