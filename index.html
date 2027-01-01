@@ -52,8 +52,7 @@ body.dark #nav{border-color:#ffffff26;background:linear-gradient(160deg,#4a3a2ea
 body{background:radial-gradient(120% 60% at 90% 0%,#f3dcc0,transparent 60%),radial-gradient(90% 50% at 0% 55%,#e9cdb0,transparent 65%),radial-gradient(90% 50% at 100% 100%,#dfe6d3,transparent 60%),#f7f1ea fixed;min-height:100vh}
 body.dark{background:radial-gradient(120% 60% at 90% 0%,#3a2a1c,transparent 60%),radial-gradient(90% 50% at 100% 100%,#1f2a20,transparent 60%),#17120e}
 #head{position:sticky;top:0;z-index:5;background:linear-gradient(160deg,color-mix(in srgb,var(--brand) 78%,#c89a70) 0,color-mix(in srgb,var(--brand) 90%,transparent) 55%,var(--brand));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 24px #3b2a1d55,inset 0 1px 1px #ffffff55,inset 0 -6px 12px #0004}
-#head{--k:0;padding-top:max(calc(18px - 10px*var(--k)),env(safe-area-inset-top));padding-bottom:calc(18px - 10px*var(--k))}#head h1{font-size:calc(1.3rem - .25rem*var(--k))}#head small{display:block;overflow:hidden;line-height:1.5;height:calc(1.5em*(1 - var(--k)))}
-#head .hic{width:calc(46px - 16px*var(--k));height:calc(46px - 16px*var(--k));border-radius:14px;box-shadow:0 5px 10px #0006,inset 0 1px 1px #fff}#head small{color:#fff;opacity:calc(.9 - .9*var(--k))}
+#head .hic{width:46px;height:46px;border-radius:14px;box-shadow:0 5px 10px #0006,inset 0 1px 1px #fff}#head small{color:#fff;display:block;opacity:calc(.9 - .9*var(--k))}
 .card,.modal .card{background:linear-gradient(165deg,#ffffffe6,#fff7eeb8);border:1px solid #fff;box-shadow:0 12px 28px #6b442924,inset 0 1px 1px #fff,inset 0 -8px 16px #b9773c12}
 .modal .card{-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}.modal{background:#3b2a1d66}
 button,.prod,.tile,.opt,.item{border:1px solid #fff;background:linear-gradient(180deg,#fffefc,#f3e7d8);box-shadow:0 3px 0 #dcc6ad,0 6px 11px #6b442926,inset 0 1px 1px #fff;transition:transform .08s,box-shadow .08s}
@@ -77,4 +76,11 @@ body.dark input,body.dark select,body.dark textarea{background:#1d1611}
 .tick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 6px;max-height:46vh;overflow:auto;padding:2px 2px 8px;margin:8px 0}.tick .opt{font-size:.72rem;padding:8px 3px;min-height:48px}
 .modal .row.nowrap>label{flex:1;min-width:0}.modal .row.nowrap>label input{width:100%;box-sizing:border-box}
 [hidden]{display:none!important}
-</style></head><body><header id="head"></header><div id="main"></div><footer id="ver">version 2.6<br>گروه مهندسی و فناوری سلطان زاده</footer><div id="navspace"></div><button id="fab" class="p" hidden></button><nav id="nav"></nav><div id="pop"></div><script src="store.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>
+/* سرصفحه: ارتفاع ثابت؛ فقط بالا می‌رود و داخلش با transform جمع می‌شود (بدون لرزش) */
+#head{--k:0;top:-24px;padding-top:calc(max(8px,env(safe-area-inset-top)) + 24px);padding-bottom:12px}
+#head>*{transform:translateY(calc(-12px*(1 - var(--k))));will-change:transform}
+#head .hic{transform:translateY(calc(-12px*(1 - var(--k)))) scale(calc(1 - .28*var(--k)))}
+#head h1{transform:translateY(calc(9px*var(--k))) scale(calc(1 - .14*var(--k)));transform-origin:right center}
+.rec .sp{font-size:.8rem}.rec .short2,.rh b{flex:0 0 60px;width:60px;text-align:center;font-size:.8rem}.rec.one .x,.pr.one .x{display:none}.pr label{flex:1;min-width:0}.pr input{width:100%;box-sizing:border-box;padding:8px 4px;text-align:center}
+.chg{max-height:46vh;overflow:auto;font-size:.82rem;margin-bottom:10px}.chg s{opacity:.55}
+</style></head><body><header id="head"></header><div id="main"></div><footer id="ver">version 2.7<br>گروه مهندسی و فناوری سلطان زاده</footer><div id="navspace"></div><button id="fab" class="p" hidden></button><nav id="nav"></nav><div id="pop"></div><script src="store.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>

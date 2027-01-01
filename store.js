@@ -15,7 +15,8 @@ function fresh(){const db={seq:1000,settings:{cafe:'کافه',round:10000,seeded
  for(const [category,list] of Object.entries(M))list.split(',').forEach(x=>{const [name,p]=x.split(':');db.products.push({id:++db.seq,name,category,price:p*10000,active:1,recipe:[]})});
  [['شات اسپرسو','شات'],['شیر','میلی‌لیتر'],['لیوان','عدد'],['سیروپ','میلی‌لیتر']].forEach(([name,unit])=>db.materials.push({id:++db.seq,name,unit,stock:0,min_stock:0,unit_cost:0}));return db}
 // ارتقای اطلاعات قبلی بدون پاک شدن
-const up=db=>{db.codes??=[];db.log??=[];db.prices??=[];db.addons??=[];db.staff??=[];db.moves??=[];db.attendance??=[];if(!db.settings.opts_v)seedOpts(db);return db};
+const up=db=>{db.codes??=[];db.log??=[];db.prices??=[];db.addons??=[];db.staff??=[];db.moves??=[];db.attendance??=[];if(!db.settings.opts_v)seedOpts(db);if(!db.settings.cups)seedCups(db);return db};
+function seedCups(db){const find=n=>db.materials.find(m=>m.name==n),mk=n=>(find(n)||add(db,'materials',{name:n,unit:'عدد',stock:0,min_stock:0,unit_cost:0})).id;const m=find('لیوان');if(m&&!find('لیوان متوسط'))m.name='لیوان متوسط';db.settings.cups={s:mk('لیوان کوچک'),m:mk('لیوان متوسط'),l:mk('لیوان بزرگ')}}
 const MILKY=/لته|کاپوچینو|موکا|کارامل ماکیاتو|کورتادو|هات چاکلت|دارک چاکلت|وایت چاکلت|ماسالا|^شیر|رومانو/;
 // گزینه‌های سفارش: نوع شیر، سیروپ، افزودنی (فقط یک بار ساخته می‌شود؛ قیمت‌ها را مدیر وارد می‌کند)
 function seedOpts(db){db.settings.opts_v=1;
@@ -31,7 +32,9 @@ function seedOpts(db){db.settings.opts_v=1;
 function usage(db,p,ad){const milk=db.settings.milk_id,swap=ad.find(a=>a.group=='milk'&&a.material_id),use=[];let mq=0;
  (p?.recipe||[]).forEach(r=>{if(swap&&r.material_id==milk)mq+=r.qty;else use.push({material_id:r.material_id,qty:r.qty})});
  ad.forEach(a=>{if(a.material_id){const q=a===swap?mq:(a.qty||0);if(q)use.push({material_id:a.material_id,qty:q})}});return use}
-const sizeOf=(p,s)=>(s=='s'||s=='l')&&p?.sizes?p.sizes[s]:null;
+const sizeOf=(p,s)=>(s=='s'||s=='l')&&p?.sizes?.[s]?.price>0?p.sizes[s]:null;
+// رسپیِ سایز: خانه‌ی خالی مثل متوسط؛ لیوانِ متوسط خودکار با لیوانِ همان سایز عوض می‌شود
+const sizeRecipe=(db,p,k)=>{const c=db.settings.cups||{},cups=Object.values(c),z=p.sizes[k].recipe||[],own=z.some(r=>cups.includes(r.material_id));return merge(own?p.recipe.filter(r=>!cups.includes(r.material_id)):p.recipe.map(r=>r.material_id==c.m?{...r,material_id:c[k]}:r),z)};
 const merge=(a,b)=>{const m=new Map((a||[]).map(r=>[r.material_id,r.qty]));for(const r of b||[])m.set(r.material_id,r.qty);return[...m].filter(([,q])=>q>0).map(([material_id,qty])=>({material_id,qty}))};
 const useOf=(db,it)=>it.use||usage(db,by(db,'products',it.product_id),it.extra||[]);
 class Err extends Error{}
@@ -61,7 +64,18 @@ function shiftReport(db,sid){const s=by(db,'shifts',sid);need(s,'شیفت پید
 const costOf=(db,p)=>{if(!p.recipe.length)return null;let c=0;for(const r of p.recipe){const m=by(db,'materials',r.material_id);if(!m||!m.unit_cost)return null;c+=r.qty*m.unit_cost}return Math.round(c)};
 const roundUp=(x,step)=>Math.ceil(x/step-1e-9)*step;
 const scaleSizes=(p,f,step)=>{if(p.sizes)for(const z of Object.values(p.sizes))z.price=roundUp(z.price*f,step)};
-function reprice(db){const step=db.settings.round||1000;db.products.forEach(p=>{const old=p.price;const c=costOf(db,p);if(c==null||!p.pv||!['pct','mul'].includes(p.pm))return;p.price=roundUp(p.pm=='pct'?c*(100+p.pv)/100:c*p.pv,step);if(old>0&&p.price!=old)scaleSizes(p,p.price/old,step)})}
+const targets=(db,p)=>[[p,p.recipe],...(p.sizes?['s','l'].map(k=>[p.sizes[k],sizeRecipe(db,p,k),k]):[])];
+const auto=p=>!!p.pv&&['pct','mul'].includes(p.pm);
+// نسبتِ قیمت دستی به هزینه‌ی مواد را نگه می‌دارد
+const pin=(t,c)=>{t.ratio=t.price/c;t.cost_at=c;t.price_at=t.price};
+function anchor(db){db.products.forEach(p=>{if(auto(p))return;for(const [t,rec] of targets(db,p)){const c=costOf(db,{recipe:rec});if(c&&t.price>0&&!t.ratio)pin(t,c)}})}
+// costChanged: قیمت خرید مواد عوض شده؛ در غیر این صورت فقط نسبتِ دستی‌ها تازه می‌شود
+function reprice(db,costChanged){const step=db.settings.round||1000;db.products.forEach(p=>{const old=p.price;for(const [t,rec,k] of targets(db,p)){const c=costOf(db,{recipe:rec});
+  if(auto(p)){if(k&&!t.recipe.length){if(old>0&&p.price!=old&&t.price>0)t.price=roundUp(t.price*p.price/old,step)}else if(c!=null)t.price=roundUp(p.pm=='pct'?c*(100+p.pv)/100:c*p.pv,step)}
+  else if(!c){delete t.ratio;delete t.cost_at}
+  else if(costChanged&&t.ratio){if(c!=t.cost_at){t.price=roundUp(c*t.ratio,step);t.cost_at=c;t.price_at=t.price}}
+  else if(t.price>0&&(c!=t.cost_at||t.price!=t.price_at))pin(t,c)}})}
+const menuPrices=db=>new Map(db.products.filter(p=>!p.deleted).flatMap(p=>[[p.id+':',[p.name,p.price]],...(p.sizes?[[p.id+':s',[p.name+' (کوچک)',p.sizes.s.price]],[p.id+':l',[p.name+' (بزرگ)',p.sizes.l.price]]]:[])]));
 const jfmt=new Intl.DateTimeFormat('en-US-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric'});
 const jp=t=>{const o={};jfmt.formatToParts(new Date(t*1000)).forEach(p=>o[p.type]=parseInt(p.value));return{y:o.year,m:o.month,d:o.day}};
 // تولد تا یک روز قبل یا بعد؛ خروجی: سال تولدی که الان نزدیک است
@@ -105,12 +119,12 @@ const H={
   const wait=db.invoices.filter(i=>i.status=='paid'&&pending(i));return{wait:{n:wait.length,sum:sum(wait,i=>i.cash+i.card)},sales:sum(today,net),n:today.length,top:byName(today)[0]?.name||'—',low:db.materials.filter(m=>m.min_stock>0&&m.stock<=m.min_stock).length,week,recent:final.slice().sort((a,b)=>b.paid-a.paid).slice(0,4).map(i=>withName(db,i)),backedUp:(db.settings.lastBackup||0)>start/1000}},
  backed_up(db){db.settings.lastBackup=now();return{}},
  delete_expense(db,d){db.attendance.forEach(a=>{if(a.paid==d.id)delete a.paid});db.expenses=db.expenses.filter(e=>e.id!=d.id||e.category=='مرجوعی');return{}},
- pricing(db){return{materials:db.materials,round:db.settings.round||1000,products:db.products.filter(p=>!p.deleted).map(p=>({...p,pm:p.pm||'manual',cost:costOf(db,p)}))}},
+ pricing(db){return{materials:db.materials,round:db.settings.round||1000,products:db.products.filter(p=>!p.deleted).map(p=>({...p,pm:p.pm||'manual',cost:costOf(db,p),sizeCost:p.sizes?{s:costOf(db,{recipe:sizeRecipe(db,p,'s')}),l:costOf(db,{recipe:sizeRecipe(db,p,'l')})}:null}))}},
  save_price(db,d){const m=by(db,'materials',d.id),q=num(d.qty,'مقدار'),pr=money(d.price,'قیمت');need(m&&q>0&&pr>0,'مقدار و قیمت را وارد کنید');Object.assign(m,{pack_qty:q,pack_price:pr,unit_cost:pr/q});return{}},
  save_pricing(db,d){if(d.round!=null){db.settings.round=Math.max(1,money(d.round))}
   const set=(p,x)=>{if(x.pm!='manual')need(num(x.pv,'درصد یا ضریب')>0,'درصد یا ضریب را وارد کنید');p.pm=x.pm;p.pv=Number(x.pv)||0};
   if(d.all)db.products.forEach(p=>set(p,d.all));
-  if(d.id){const p=by(db,'products',d.id);if(p&&d.pm=='manual'&&d.price!=null)p.price=money(d.price,'قیمت');need(p,'آیتم پیدا نشد');p.recipe=d.recipe.map(r=>({material_id:r.material_id,qty:num(r.qty,'مقدار')}));set(p,d);if(d.sizes!==undefined){const one=z=>({price:money(z.price,'قیمت سایز'),recipe:(z.recipe||[]).map(r=>({material_id:+r.material_id,qty:num(r.qty,'مقدار')}))});if(d.sizes){need(money(d.sizes.s.price)>0&&money(d.sizes.l.price)>0,'قیمت سایز کوچک و بزرگ را وارد کنید');p.sizes={s:one(d.sizes.s),l:one(d.sizes.l)}}else p.sizes=null}if(d.name!=null){need(String(d.name).trim(),'نام را وارد کنید');Object.assign(p,{name:String(d.name).trim(),category:String(d.category||'').trim(),active:d.active?1:0})}}return{}},
+  if(d.id){const p=by(db,'products',d.id);if(p&&d.pm=='manual'&&d.price!=null)p.price=money(d.price,'قیمت');need(p,'آیتم پیدا نشد');p.recipe=d.recipe.map(r=>({material_id:r.material_id,qty:num(r.qty,'مقدار')}));set(p,d);if(d.sizes!==undefined){const one=z=>({price:money(z.price,'قیمت سایز'),recipe:(z.recipe||[]).map(r=>({material_id:+r.material_id,qty:num(r.qty,'مقدار')}))});if(d.sizes){p.sizes={s:one(d.sizes.s),l:one(d.sizes.l)}}else p.sizes=null}if(d.name!=null){need(String(d.name).trim(),'نام را وارد کنید');Object.assign(p,{name:String(d.name).trim(),category:String(d.category||'').trim(),active:d.active?1:0})}}return{}},
  state:db=>({fonts:db.settings.fonts||{},sounds:db.settings.sounds||{ok:0,err:0},occasion:db.settings.occasion||{},user:USER,shift:openShift(db)||null,products:db.products.filter(p=>p.active),ui:db.settings.ui||{},open:db.invoices.filter(i=>i.status=='open').map(i=>withName(db,i)),low:db.materials.filter(m=>m.min_stock>0&&m.stock<=m.min_stock),cafe:db.settings.cafe,receipt:db.settings.receipt||{},recent:db.invoices.filter(pending).reverse().map(i=>withName(db,i)),addons:db.addons||[],
   top:(()=>{const n={};db.invoices.filter(i=>i.status=='paid').slice(-500).forEach(i=>i.items.forEach(x=>n[x.product_id]=(n[x.product_id]||0)+x.qty));const l=Object.keys(n).sort((a,b)=>n[b]-n[a]).map(Number);db.products.filter(p=>p.active).slice(0,8).forEach(p=>l.includes(p.id)||l.push(p.id));return l.slice(0,8)})()}),
  invoice:(db,d)=>{const i=by(db,'invoices',d.id);need(i,'فاکتور پیدا نشد');return withName(db,i)},
@@ -120,7 +134,7 @@ const H={
   const count=(l,f)=>l.reduce((m,x)=>(m[f(x)]=(m[f(x)]||0)+Math.trunc(num(x.qty,'تعداد',1)),m),{});
   const want=count(d.items,key),mgr=USER.role=='manager';
   const items=Object.entries(want).map(([k,qty])=>{const cut=k.indexOf('|'),[pid,ids,sz]=k.slice(0,cut).split(':'),n=k.slice(cut+1),p=by(db,'products',pid);need(p,'آیتم پیدا نشد');
-   const ad=ids.split(',').filter(Boolean).map(a=>db.addons.find(z=>z.id==a)||(inv?.items.flatMap(x=>x.extra||[]).find(z=>z.id==a)));need(ad.every(Boolean),'افزودنی پیدا نشد');need(ad.filter(a=>a.group=='milk').length<2,'فقط یک نوع شیر');const z=sizeOf(p,sz),size=z?sz:'',use=usage(db,z?{recipe:merge(p.recipe,z.recipe)}:p,ad),tag=p.sizes?' ('+({s:'کوچک',l:'بزرگ'}[size]||'متوسط')+')':'';
+   const ad=ids.split(',').filter(Boolean).map(a=>db.addons.find(z=>z.id==a)||(inv?.items.flatMap(x=>x.extra||[]).find(z=>z.id==a)));need(ad.every(Boolean),'افزودنی پیدا نشد');need(ad.filter(a=>a.group=='milk').length<2,'فقط یک نوع شیر');const z=sizeOf(p,sz),size=z?sz:'',use=usage(db,z?{recipe:sizeRecipe(db,p,sz)}:p,ad),tag=p.sizes&&(p.sizes.s.price>0||p.sizes.l.price>0)?' ('+({s:'کوچک',l:'بزرگ'}[size]||'متوسط')+')':'';
    const unit=id=>by(db,'materials',id)?.unit_cost||0;
    return{product_id:p.id,size,name:[p.name+tag,...ad.map(a=>a.name)].join(' + '),note:n,qty,price:(z?z.price:p.price)+sum(ad,a=>a.price),cost:sum(use,r=>r.qty*unit(r.material_id)),use,addons:ad.map(a=>a.id),extra:ad.map(a=>({...a}))}});
   const ids=x=>x.product_id+':'+[...(x.addons||[])].sort((a,b)=>a-b)+':'+(x.size||'');items.forEach(x=>{const o=inv?.items.find(y=>ids(y)==ids(x));if(o)x.price=o.price});
@@ -200,7 +214,7 @@ const H={
  bar:db=>db.invoices.filter(i=>!i.bar_done&&['open','paid','debt'].includes(i.status)&&i.created>now()-DAY).map(i=>withName(db,i)),
  addons:db=>db.addons||[],
  bulk_opts(db,d){need(['milk','syrup','extra'].includes(d.group),'گزینه نامعتبر است');const on=new Set((d.ids||[]).map(Number));for(const p of db.products){if(p.deleted)continue;const o=new Set(p.opts||[]);on.has(p.id)?o.add(d.group):o.delete(d.group);p.opts=[...o]}return{}},
- bulk_sizes(db,d){const on=new Set((d.ids||[]).map(Number)),step=db.settings.round||1000,ds=num(d.small,'درصد کوچک'),dl=num(d.large,'درصد بزرگ');need(ds<90,'درصد کوچک زیاد است');for(const p of db.products){if(p.deleted)continue;if(!on.has(p.id)){if(p.sizes){p.sizes_off=p.sizes;p.sizes=null}continue}if(p.sizes)continue;if(p.sizes_off){p.sizes=p.sizes_off;delete p.sizes_off;continue}need(ds>0&&dl>0,'درصد کوچک و بزرگ را وارد کنید');p.sizes={s:{price:roundUp(p.price*(100-ds)/100,step),recipe:[]},l:{price:roundUp(p.price*(100+dl)/100,step),recipe:[]}}}return{}},
+ bulk_sizes(db,d){const on=new Set((d.ids||[]).map(Number));for(const p of db.products){if(p.deleted)continue;if(!on.has(p.id)){if(p.sizes){p.sizes_off=p.sizes;p.sizes=null}continue}if(p.sizes)continue;p.sizes=p.sizes_off||{s:{price:0,recipe:[]},l:{price:0,recipe:[]}};delete p.sizes_off}return{}},
  bulk_price(db,d){const pct=Number(d.pct),step=db.settings.round||1000,f=1+pct/100;need(Number.isFinite(pct)&&pct!=0&&pct>-90&&pct<=500,'درصد را درست وارد کنید');let n=0;for(const p of db.products){if(p.deleted||(d.cat&&p.category!=d.cat))continue;if(p.pm=='pct'){const pv=(100+p.pv)*f-100;if(pv>0)p.pv=pv;else p.pm='manual'}else if(p.pm=='mul')p.pv=p.pv*f;p.price=roundUp(p.price*f,step);scaleSizes(p,f,step);n++}return{n}},
  set_milk(db,d){db.settings.milk_id=+d.id||0;return{}},
  milk:db=>({id:db.settings.milk_id||0}),
@@ -230,7 +244,7 @@ const H={
  save_material(db,d){const v={name:String(d.name||'').trim(),unit:d.unit||'',stock:num(d.stock,'موجودی',-1e11),min_stock:num(d.min_stock,'حداقل'),unit_cost:num(d.unit_cost,'قیمت واحد')};need(v.name,'نام ماده را وارد کنید');d.id?Object.assign(by(db,'materials',d.id),v):add(db,'materials',v);return{}},
  products:db=>db.products.filter(p=>!p.deleted),
  save_product(db,d){const v={name:String(d.name||'').trim(),category:d.category||'',price:money(d.price,'قیمت'),active:d.active?1:0,recipe:(d.recipe||[]).map(r=>({material_id:+r.material_id,qty:num(r.qty,'مقدار')})),opts:(d.opts||[]).filter(o=>['milk','syrup','extra'].includes(o))};need(v.name,'نام را وارد کنید');
-  if(d.sizes!==undefined){const cur=d.id?by(db,'products',d.id):{};if(d.sizes){const s=money(d.sizes.s,'قیمت کوچک'),l=money(d.sizes.l,'قیمت بزرگ');need(s>0&&l>0,'قیمت سایز کوچک و بزرگ را وارد کنید');const was=cur.sizes||cur.sizes_off;v.sizes={s:{price:s,recipe:was?.s.recipe||[]},l:{price:l,recipe:was?.l.recipe||[]}}}else{v.sizes=null;if(cur.sizes)v.sizes_off=cur.sizes}}
+  if(d.sizes!==undefined){const cur=d.id?by(db,'products',d.id):{};if(d.sizes){const s=money(d.sizes.s,'قیمت کوچک'),l=money(d.sizes.l,'قیمت بزرگ');const was=cur.sizes||cur.sizes_off;v.sizes={s:{price:s,recipe:was?.s.recipe||[]},l:{price:l,recipe:was?.l.recipe||[]}}}else{v.sizes=null;if(cur.sizes)v.sizes_off=cur.sizes}}
  d.id?Object.assign(by(db,'products',d.id),v):add(db,'products',v);return{}},
  report(db,d){const inv=db.invoices.filter(i=>i.status=='paid'&&!pending(i)&&i.paid>=d.from&&i.paid<d.to).sort((a,b)=>a.paid-b.paid);
   const s={n:inv.length,sales:sum(inv,i=>i.cash+i.card-(i.vat||0)),credit:sum(inv,i=>i.credit_used),discount:sum(inv,i=>i.discount)},products=byName(inv),daily={},hours=Array(24).fill(0),ex={};
@@ -268,7 +282,8 @@ async function run(name,d){
  USER??=JSON.parse(sessionStorage.getItem('u'));need(USER,'دوباره وارد شوید');const me=db.users.find(u=>u.id==USER.id&&!u.deleted);need(me,'دوباره وارد شوید');USER.role=me.role;
  need(USER.role=='manager'||CASHIER.includes(name),'این بخش فقط برای مدیر است');
  const priceMap=()=>new Map([...db.products.map(p=>['p'+p.id,['menu',p.name,p.price]]),...db.materials.map(m=>['m'+m.id,['material',m.name+(m.unit?' (هر '+m.unit+')':''),Math.round(m.unit_cost)]]),...db.addons.map(a=>['a'+a.id,['menu','افزودنی '+a.name,a.price]])]),was=priceMap();
- const out=await H[name](db,d);if(name=='state'&&USER.role!='manager')out.low=out.low.map(m=>({name:m.name}));if(['save_price','save_pricing','save_material','delete_material','save_product','expense'].includes(name))reprice(db);
+ const costly=['save_price','save_material','expense'].includes(name),before=d?.dry?menuPrices(db):null;if(costly)anchor(db);const out=await H[name](db,d);if(name=='state'&&USER.role!='manager')out.low=out.low.map(m=>({name:m.name}));if(costly||['save_pricing','delete_material','save_product','bulk_price','bulk_sizes'].includes(name))reprice(db,costly);
+ if(before){const changes=[];for(const [k,[n,price]] of menuPrices(db)){const o=before.get(k);if(o&&o[1]!=price)changes.push({name:n,old:o[1],new:price})}return{changes}}
  for(const [k,[kind,n,price]] of priceMap()){const o=was.get(k);if(o&&o[2]!=price)add(db,'prices',{at:now(),kind,name:n,old:o[2],new:price,user:USER.name})}
  await write(db);return out}
 // درخواست‌ها به ترتیب اجرا می‌شوند؛ اگر خطا بدهد چیزی ذخیره نمی‌شود
