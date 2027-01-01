@@ -3,7 +3,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><title>صندوق کافه</title><style>
 :root{--brand:#3b2a1d;--bg:#f6f1ea;--card:#fffdfa;--fg:#2b2118;--mut:#8a7a6b;--line:#eadfd2;--acc:#b9773c;--ok:#2f6b45}
 body.dark{--bg:#17120e;--card:#241c16;--fg:#f1e9e0;--mut:#b3a393;--line:#3a2e24}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font-family:Vazirmatn,Tahoma,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font,Vazirmatn,Tahoma,sans-serif)}
 #head{background:var(--brand);color:#fff;padding:max(18px,env(safe-area-inset-top)) 20px 18px;border-radius:0 0 22px 22px;display:flex;justify-content:space-between;align-items:center}h1{margin:0;font-size:1.3rem}#head small{opacity:.8}em{font-style:normal;font-size:.75rem;background:var(--acc);padding:4px 10px;border-radius:8px}
 #main{padding:14px;max-width:620px;margin:auto}h3{margin:0 0 8px;font-size:1rem}small{color:var(--mut);font-size:.75rem}.red{color:#c0392b;font-weight:bold}
 button,input,select,textarea{font:inherit;font-size:16px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-width:100%}button{cursor:pointer;touch-action:manipulation}
@@ -47,4 +47,28 @@ body.dark #nav{border-color:#ffffff26;background:linear-gradient(160deg,#4a3a2ea
 @keyframes lq{35%{transform:scale(.9,.94)}65%{transform:scale(1.06,1.03)}}@keyframes shine{from{background-position:100% 0;opacity:1}to{background-position:-50% 0;opacity:0}}
 @media(prefers-reduced-motion:reduce){.lq,.lq::before,#pill.move{animation:none}#pill.move{transition:none}}
 #fab{bottom:calc(92px + env(safe-area-inset-bottom))}
-</style></head><body><header id="head"></header><div id="main"></div><footer id="ver">version 2.4<br>گروه مهندسی و فناوری سلطان زاده</footer><div id="navspace"></div><button id="fab" class="p" hidden></button><nav id="nav"></nav><div id="pop"></div><script src="store.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>
+/* تم شیشه‌ای و سه‌بعدی */
+body{background:radial-gradient(120% 60% at 90% 0%,#f3dcc0,transparent 60%),radial-gradient(90% 50% at 0% 55%,#e9cdb0,transparent 65%),radial-gradient(90% 50% at 100% 100%,#dfe6d3,transparent 60%),#f7f1ea fixed;min-height:100vh}
+body.dark{background:radial-gradient(120% 60% at 90% 0%,#3a2a1c,transparent 60%),radial-gradient(90% 50% at 100% 100%,#1f2a20,transparent 60%),#17120e}
+#head{position:sticky;top:0;z-index:5;background:linear-gradient(160deg,color-mix(in srgb,var(--brand) 78%,#c89a70) 0,color-mix(in srgb,var(--brand) 90%,transparent) 55%,var(--brand));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 24px #3b2a1d55,inset 0 1px 1px #ffffff55,inset 0 -6px 12px #0004}
+#head.small{padding-top:max(8px,env(safe-area-inset-top));padding-bottom:8px}#head.small small{display:none}#head.small h1{font-size:1.05rem}#head.small .hic{width:30px;height:30px}
+#head .hic{width:46px;height:46px;border-radius:14px;box-shadow:0 5px 10px #0006,inset 0 1px 1px #fff}#head small{color:#fff}
+.card,.modal .card{background:linear-gradient(165deg,#ffffffe6,#fff7eeb8);border:1px solid #fff;box-shadow:0 12px 28px #6b442924,inset 0 1px 1px #fff,inset 0 -8px 16px #b9773c12}
+.modal .card{-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}.modal{background:#3b2a1d66}
+button,.prod,.tile,.opt,.item{border:1px solid #fff;background:linear-gradient(180deg,#fffefc,#f3e7d8);box-shadow:0 3px 0 #dcc6ad,0 6px 11px #6b442926,inset 0 1px 1px #fff;transition:transform .08s,box-shadow .08s}
+button:active{transform:translateY(3px);box-shadow:0 0 0 #dcc6ad,0 2px 5px #6b442926}
+input,select,textarea{background:#fffaf4;box-shadow:inset 0 2px 5px #6b442924}
+.p,#chips .on,.opt.on,.chips .on{color:#fff;border:0}.p,.opt.on{background:linear-gradient(180deg,#4d9266,var(--ok));box-shadow:0 3px 0 #1d462d,0 7px 13px #2f6b454d,inset 0 1px 1px #ffffff80}
+.chips .on,#chips .on,.cal button.on{background:linear-gradient(180deg,color-mix(in srgb,var(--brand) 75%,#c89a70),var(--brand));color:#fff;box-shadow:0 3px 0 #1f140c,0 7px 13px #3b2a1d4d,inset 0 1px 1px #ffffff55}
+.d{background:linear-gradient(180deg,#c94a4a,#a33);color:#fff;border:0;box-shadow:0 3px 0 #6e1f1f,0 7px 12px #a3333340,inset 0 1px 1px #ffffff60}
+.opt.on small,.opt.on b{color:#fff}
+body.dark .card,body.dark .modal .card{background:linear-gradient(165deg,#332619ee,#211913cc);border-color:#ffffff1f;box-shadow:0 12px 28px #0007,inset 0 1px 1px #ffffff26}
+body.dark button:not(.p):not(.d):not(.on),body.dark .prod,body.dark .item{background:linear-gradient(180deg,#3a2d22,#2a2018);border-color:#ffffff1f;box-shadow:0 3px 0 #120d09,0 6px 11px #0006,inset 0 1px 1px #ffffff1f}
+body.dark input,body.dark select,body.dark textarea{background:#1d1611}
+#nav button,#back{box-shadow:none}#nav button{border:0;background:none!important}#nav button:active{transform:scale(.94)}#back{background:#ffffff22;border:1px solid #ffffff44}
+#prods{padding:2px 2px 7px;max-height:206px;gap:7px 5px}#chips{gap:8px 6px;padding-bottom:10px}
+.sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 14px}.sizes svg{width:28px;height:28px}.sizes .opt{padding:8px 2px}
+.row.nowrap>input.short2{flex:0 0 72px;width:72px;padding:6px}
+.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 12px}.gal button{padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}.gal img{width:100%;border-radius:6px;background:#fff}.gal button.on{outline:3px solid var(--ok)}
+.fpv{font-size:1.4rem;text-align:center;padding:12px;line-height:2}
+</style></head><body><header id="head"></header><div id="main"></div><footer id="ver">version 2.5<br>گروه مهندسی و فناوری سلطان زاده</footer><div id="navspace"></div><button id="fab" class="p" hidden></button><nav id="nav"></nav><div id="pop"></div><script src="store.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>
