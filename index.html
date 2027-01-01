@@ -3,7 +3,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><title>صندوق کافه</title><style>
 :root{--brand:#3b2a1d;--bg:#f6f1ea;--card:#fffdfa;--fg:#2b2118;--mut:#8a7a6b;--line:#eadfd2;--acc:#b9773c;--ok:#2f6b45}
 body.dark{--bg:#17120e;--card:#241c16;--fg:#f1e9e0;--mut:#b3a393;--line:#3a2e24}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font,Vazirmatn,Tahoma,sans-serif)}
+*{box-sizing:border-box}.modal .row.nowrap>label{flex:1;min-width:0}.modal .row.nowrap>label input{width:100%;box-sizing:border-box}
+[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font,Vazirmatn,Tahoma,sans-serif)}
 #head{background:var(--brand);color:#fff;padding:max(18px,env(safe-area-inset-top)) 20px 18px;border-radius:0 0 22px 22px;display:flex;justify-content:space-between;align-items:center}h1{margin:0;font-size:1.3rem}#head small{opacity:.8}em{font-style:normal;font-size:.75rem;background:var(--acc);padding:4px 10px;border-radius:8px}
 #main{padding:14px;max-width:620px;margin:auto}h3{margin:0 0 8px;font-size:1rem}small{color:var(--mut);font-size:.75rem}.red{color:#c0392b;font-weight:bold}
 button,input,select,textarea{font:inherit;font-size:16px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-width:100%}button{cursor:pointer;touch-action:manipulation}
@@ -51,8 +52,8 @@ body.dark #nav{border-color:#ffffff26;background:linear-gradient(160deg,#4a3a2ea
 body{background:radial-gradient(120% 60% at 90% 0%,#f3dcc0,transparent 60%),radial-gradient(90% 50% at 0% 55%,#e9cdb0,transparent 65%),radial-gradient(90% 50% at 100% 100%,#dfe6d3,transparent 60%),#f7f1ea fixed;min-height:100vh}
 body.dark{background:radial-gradient(120% 60% at 90% 0%,#3a2a1c,transparent 60%),radial-gradient(90% 50% at 100% 100%,#1f2a20,transparent 60%),#17120e}
 #head{position:sticky;top:0;z-index:5;background:linear-gradient(160deg,color-mix(in srgb,var(--brand) 78%,#c89a70) 0,color-mix(in srgb,var(--brand) 90%,transparent) 55%,var(--brand));-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 24px #3b2a1d55,inset 0 1px 1px #ffffff55,inset 0 -6px 12px #0004}
-#head.small{padding-top:max(8px,env(safe-area-inset-top));padding-bottom:8px}#head.small small{display:none}#head.small h1{font-size:1.05rem}#head.small .hic{width:30px;height:30px}
-#head .hic{width:46px;height:46px;border-radius:14px;box-shadow:0 5px 10px #0006,inset 0 1px 1px #fff}#head small{color:#fff}
+#head{--k:0;padding-top:max(calc(18px - 10px*var(--k)),env(safe-area-inset-top));padding-bottom:calc(18px - 10px*var(--k))}#head h1{font-size:calc(1.3rem - .25rem*var(--k))}#head small{display:block;overflow:hidden;line-height:1.5;height:calc(1.5em*(1 - var(--k)))}
+#head .hic{width:calc(46px - 16px*var(--k));height:calc(46px - 16px*var(--k));border-radius:14px;box-shadow:0 5px 10px #0006,inset 0 1px 1px #fff}#head small{color:#fff;opacity:calc(.9 - .9*var(--k))}
 .card,.modal .card{background:linear-gradient(165deg,#ffffffe6,#fff7eeb8);border:1px solid #fff;box-shadow:0 12px 28px #6b442924,inset 0 1px 1px #fff,inset 0 -8px 16px #b9773c12}
 .modal .card{-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}.modal{background:#3b2a1d66}
 button,.prod,.tile,.opt,.item{border:1px solid #fff;background:linear-gradient(180deg,#fffefc,#f3e7d8);box-shadow:0 3px 0 #dcc6ad,0 6px 11px #6b442926,inset 0 1px 1px #fff;transition:transform .08s,box-shadow .08s}
@@ -71,4 +72,9 @@ body.dark input,body.dark select,body.dark textarea{background:#1d1611}
 .row.nowrap>input.short2{flex:0 0 72px;width:72px;padding:6px}
 .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 12px}.gal button{padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}.gal img{width:100%;border-radius:6px;background:#fff}.gal button.on{outline:3px solid var(--ok)}
 .fpv{font-size:1.4rem;text-align:center;padding:12px;line-height:2}
-</style></head><body><header id="head"></header><div id="main"></div><footer id="ver">version 2.5<br>گروه مهندسی و فناوری سلطان زاده</footer><div id="navspace"></div><button id="fab" class="p" hidden></button><nav id="nav"></nav><div id="pop"></div><script src="store.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:10px}.grid3 .tile{min-height:80px;font-size:.78rem;padding:6px 3px;text-align:center}.grid3 .big-ic{width:46px;height:46px;border-radius:13px}
+.edit{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .3s ease,opacity .3s ease}.edit>div{overflow:hidden;min-height:0;padding:0 4px}.edit.in{grid-template-rows:1fr;opacity:1}.item.open{outline:2px solid var(--ok)}
+.tick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 6px;max-height:46vh;overflow:auto;padding:2px 2px 8px;margin:8px 0}.tick .opt{font-size:.72rem;padding:8px 3px;min-height:48px}
+.modal .row.nowrap>label{flex:1;min-width:0}.modal .row.nowrap>label input{width:100%;box-sizing:border-box}
+[hidden]{display:none!important}
+</style></head><body><header id="head"></header><div id="main"></div><footer id="ver">version 2.6<br>گروه مهندسی و فناوری سلطان زاده</footer><div id="navspace"></div><button id="fab" class="p" hidden></button><nav id="nav"></nav><div id="pop"></div><script src="store.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>
